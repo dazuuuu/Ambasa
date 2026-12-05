@@ -1,0 +1,11 @@
+Options -Indexes
+RewriteEngine On
+
+RewriteRule ^(?:app|bootstrap|config|database|docs|storage|tests|vendor)(?:/|$) - [F,L,NC]
+RewriteRule ^(?:\.env(?:\..*)?|\.git)(?:/|$) - [F,L,NC]
+
+RewriteCond %{THE_REQUEST} \s/+public(?:/|\s) [NC]
+RewriteRule ^public(?:/|$) - [F,L,NC]
+RewriteRule ^public/ - [L]
+
+RewriteRule ^(.*)$ public/$1 [L]

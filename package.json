@@ -1,0 +1,6 @@
+{
+  "name": "ambasa",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PHP application; Node.js is not required for deployment."
+}
