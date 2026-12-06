@@ -1,21 +1,45 @@
-# Ambasa
+# Ambasa Liner
 
 ## Hostinger deployment
 
 This is a PHP application; it does not need Node.js or npm to run. The `package.json`
-is metadata only and intentionally has no Node.js build or start scripts. Configure
-the Hostinger website to use PHP.
+is metadata only and intentionally has no Node.js build or start scripts.
 
-The public web root is `public/`. If Hostinger lets you set the document root, point
-it to this repository's `public/` directory. Keep `app/`, `config/`, `storage/`, and
-the other application files outside the document root.
+Locally, this repo keeps the conventional layout: `app/`, `config/`, `bootstrap/`,
+and `public/` side by side. **On the server the layout is different and must stay
+that way:**
 
-If Git deployment checks the repository out directly into `public_html` and you
-cannot change the document root, the root `.htaccess` forwards web requests into
-`public/`; `public/.htaccess` sends application routes to `public/index.php`.
-Do not configure the site as a Node.js app just because this repository contains a
-`package.json`.
+```
+~/domains/ambasaliners.com/
+├── app/                 <- outside the web root
+├── bootstrap/
+├── config/
+├── composer.json, package.json, README.md, .gitignore, .env.example
+└── public_html/         <- the web root; this IS this repo's public/ directory
+    ├── index.php        <- public/index.php, unchanged
+    ├── .htaccess         <- public/.htaccess, unchanged
+    └── assets/
+```
 
-Keep production secrets in Hostinger's environment/configuration, not in Git. The
-`.env` file is ignored; `.env.example` is safe for documenting required variable
+`public/index.php` reaches the framework with `require __DIR__ . '/../bootstrap/app.php'`,
+which is exactly `bootstrap/` one level above `public_html` — so no code changes are
+needed between the local and server layouts, only the file locations.
+
+### Deploying changes
+
+Two separate channels, because they go to two different places:
+
+1. **`public/` changes** (pages, assets, front controller) — deploy normally via the
+   Hostinger API/MCP `hosting_deploy`, pointing at this repo's `public/` directory.
+   This writes straight into `public_html` and is safe to repeat any time.
+2. **Framework changes** (`app/`, `config/`, `bootstrap/`, `composer.json`, etc.) —
+   these must go to `~/domains/ambasaliners.com/` (one level above `public_html`),
+   which the Hostinger deploy API cannot reach. Push these over SFTP/SSH instead.
+
+**Do not** run `hosting_deploy` with this repo's root as the path — it overwrites the
+entire document root and would dump `app/`, `config/`, `bootstrap/` back inside
+`public_html`, breaking the separation above.
+
+Keep production secrets in the server's `.env` (outside the web root), not in Git.
+The local `.env` file is ignored; `.env.example` documents the required variable
 names without real values.

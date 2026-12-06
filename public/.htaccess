@@ -2,7 +2,20 @@ Options -Indexes
 DirectoryIndex index.php
 
 RewriteEngine On
+
+# Canonicalize: a direct hit on /index.php redirects to the clean home URL.
+RewriteCond %{THE_REQUEST} ^[A-Z]+\s/+index\.php[\s?] [NC]
+RewriteRule ^index\.php$ /? [R=301,L]
+
+# Canonicalize: drop a trailing slash on anything but the root.
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_URI} ^/(.+)/$
+RewriteRule ^(.+)/$ /%1 [R=301,L]
+
+# Serve real files/directories (assets) as-is.
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d
 RewriteRule ^ - [L]
+
+# Everything else goes through the front controller.
 RewriteRule ^ index.php [L]
