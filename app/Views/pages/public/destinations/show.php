@@ -15,7 +15,7 @@ $destination = $destination ?? [];
 
 <section class="section">
   <div class="container">
-    <div class="about-grid">
+    <div class="about-grid reveal">
       <div class="about-photo"></div>
       <div class="about-copy">
         <span class="eyebrow">Route Details</span>
@@ -28,14 +28,14 @@ $destination = $destination ?? [];
           </li>
           <li>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
-            <span>Fare: $<?= (int) ($destination['price'] ?? 0) ?>.00 per person</span>
+            <span>Fare: KSh <?= money($destination['price'] ?? 0) ?> per person</span>
           </li>
           <li>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
             <span>Daily departures, air-conditioned coach</span>
           </li>
         </ul>
-        <a href="/contact" class="btn btn-accent">Book this route</a>
+        <a href="/book/results?from=<?= e($destination['from'] ?? '') ?>&amp;to=<?= e($destination['to'] ?? '') ?>&amp;date=<?= e(date('Y-m-d')) ?>" class="btn btn-accent">Book this route</a>
       </div>
     </div>
   </div>
@@ -43,12 +43,12 @@ $destination = $destination ?? [];
 
 <section class="section section-muted">
   <div class="container">
-    <div class="cta-band">
+    <div class="cta-band reveal">
       <div>
         <h3>Ready to travel <?= e($destination['from'] ?? '') ?> &rsaquo; <?= e($destination['to'] ?? '') ?>?</h3>
         <p>Get in touch and we'll confirm the next available departure.</p>
       </div>
-      <a href="/contact" class="btn btn-dark">Contact us</a>
+      <a href="/book/results?from=<?= e($destination['from'] ?? '') ?>&amp;to=<?= e($destination['to'] ?? '') ?>&amp;date=<?= e(date('Y-m-d')) ?>" class="btn btn-dark">Book Now</a>
     </div>
   </div>
 </section>

@@ -12,8 +12,13 @@
   --admin-orange: #b06a16;
   --admin-blue: #2f5bd7;
   --admin-green: #157a53;
+  --admin-red: #c62828;
   --admin-radius: 10px;
   --admin-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --admin-sidebar-bg: #11131d;
+  --admin-sidebar-text: #aab1c9;
+  --admin-sidebar-active-bg: rgba(124, 155, 242, 0.14);
+  --admin-sidebar-active-text: #fff;
   font-size: 16px;
 }
 
@@ -29,7 +34,31 @@
   --admin-orange: #f59e42;
   --admin-blue: #7c9bf2;
   --admin-green: #35c483;
+  --admin-red: #f36464;
   --admin-shadow: none;
+}
+
+/* Colored mode — Ambasa Liner's own official palette (brand blue + brand
+   red) pushed everywhere, instead of the neutral grey of light/dark: every
+   action and status keeps a distinct, saturated color. */
+[data-theme="colored"] {
+  --admin-bg: #eef2fb;
+  --admin-panel: #ffffff;
+  --admin-panel-alt: #f2f5fc;
+  --admin-border: #d7deef;
+  --admin-text: #0e1e30;
+  --admin-text-soft: #5b6b85;
+  --admin-purple: #1f6fe0;
+  --admin-pink: #d4342c;
+  --admin-orange: #d97706;
+  --admin-blue: #1f6fe0;
+  --admin-green: #0f8a52;
+  --admin-red: #d4342c;
+  --admin-shadow: 0 2px 10px -4px rgba(31, 111, 224, 0.18);
+  --admin-sidebar-bg: #0e1e30;
+  --admin-sidebar-text: #bcd0ef;
+  --admin-sidebar-active-bg: #1f6fe0;
+  --admin-sidebar-active-text: #fff;
 }
 
 * { box-sizing: border-box; }
@@ -83,6 +112,17 @@ ul { list-style: none; margin: 0; padding: 0; }
 
 .admin-nav { display: flex; flex-direction: column; gap: 2px; }
 
+.admin-nav-group-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--admin-text-soft);
+  padding: 16px 14px 6px;
+}
+.admin-nav-group-title:first-child { padding-top: 4px; }
+[data-theme="colored"] .admin-nav-group-title { color: var(--admin-sidebar-text); opacity: 0.6; }
+
 .admin-nav a {
   display: flex;
   align-items: center;
@@ -104,6 +144,21 @@ ul { list-style: none; margin: 0; padding: 0; }
   color: #fff;
   background: var(--admin-purple);
 }
+
+[data-theme="colored"] .admin-sidebar {
+  background: var(--admin-sidebar-bg);
+  border-right-color: rgba(255,255,255,0.08);
+}
+[data-theme="colored"] .admin-brand span,
+[data-theme="colored"] .admin-nav a,
+[data-theme="colored"] .admin-nav-disabled { color: var(--admin-sidebar-text); }
+[data-theme="colored"] .admin-nav a:hover { color: #fff; background: rgba(255,255,255,0.08); }
+[data-theme="colored"] .admin-nav a.active { background: var(--admin-sidebar-active-bg); color: var(--admin-sidebar-active-text); }
+[data-theme="colored"] .admin-sidebar-footer { border-top-color: rgba(255,255,255,0.08); }
+[data-theme="colored"] .admin-user .meta strong { color: #fff; }
+[data-theme="colored"] .admin-user .meta span { color: var(--admin-sidebar-text); }
+[data-theme="colored"] .admin-sidebar .admin-logout { color: var(--admin-sidebar-text); border-color: rgba(255,255,255,0.18); }
+[data-theme="colored"] .admin-sidebar .admin-logout:hover { color: #fff; border-color: var(--admin-pink); background: var(--admin-pink); }
 
 .admin-sidebar-footer {
   margin-top: auto;
@@ -231,6 +286,74 @@ ul { list-style: none; margin: 0; padding: 0; }
   padding: 20px;
   box-shadow: var(--admin-shadow);
 }
+
+/* Real row + column gridlines on every admin data table, not just a bottom
+   rule per row — applies to the reusable .admin-table class and to the
+   existing inline-styled tables (reports, travel list, fleet, users) too. */
+.admin-table,
+.admin-content table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.admin-table th, .admin-table td,
+.admin-content table th, .admin-content table td {
+  border: 1px solid var(--admin-border) !important;
+  padding: 10px 10px;
+  text-align: left;
+}
+.admin-table thead th,
+.admin-content table thead th {
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--admin-text-soft);
+  background: var(--admin-bg-muted, rgba(127, 127, 127, 0.06));
+}
+.admin-table tbody tr:hover,
+.admin-content table tbody tr:hover {
+  background: var(--admin-bg-muted, rgba(127, 127, 127, 0.04));
+}
+
+.admin-card .field { margin-bottom: 16px; }
+.admin-card .field label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--admin-text-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+.admin-card input,
+.admin-card select,
+.admin-card textarea {
+  width: 100%;
+  background: var(--admin-panel-alt);
+  border: 1px solid var(--admin-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: var(--admin-text);
+  font: inherit;
+}
+.admin-card input:focus,
+.admin-card select:focus,
+.admin-card textarea:focus { outline: none; border-color: var(--admin-purple); }
+.admin-card table { font-size: 0.85rem; }
+.admin-seat-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.admin-seat-grid .seat {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--admin-green);
+}
+.admin-seat-grid .seat.is-free { background: var(--admin-panel-alt); color: var(--admin-text-soft); }
 
 .admin-card-title {
   font-size: 0.72rem;
@@ -438,6 +561,19 @@ ul { list-style: none; margin: 0; padding: 0; }
   margin-bottom: 18px;
   text-align: left;
 }
+
+.loader-bar {
+  width: 100%;
+  max-width: 140px;
+  height: 12px;
+  border-radius: 4px;
+  background: linear-gradient(90deg,#ffffff22 33%,#ffffff88 50%,#ffffff22 66%) rgba(255,255,255,0.2);
+  background-size: 300% 100%;
+  animation: l1 1s infinite linear;
+  display: inline-block;
+}
+@keyframes l1 { 0% { background-position: right; } }
+.admin-btn.is-loading { pointer-events: none; opacity: 0.85; }
 
 /* Mobile menu button + sidebar overlay */
 .admin-menu-btn {

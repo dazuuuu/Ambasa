@@ -1,0 +1,97 @@
+<?php
+/** @var array $admin, array $offices, array $allPermissions, array $errors */
+$currentPermissions = array_filter(explode(',', (string) ($admin['permissions'] ?? '')));
+$isSuperadmin = $admin['role'] === 'superadmin';
+$canMarkDeparted = in_array('mark_departed', $currentPermissions, true);
+// mark_departed is its own on/off right, not one of the tier permissions —
+// strip it out before working out which tier (frontdesk/manager/admin) the
+// account's remaining permissions match.
+$tierPermissions = array_diff($currentPermissions, ['mark_departed']);
+$currentType = in_array('reports', $tierPermissions, true)
+    ? (in_array('customers', $tierPermissions, true) && count($tierPermissions) >= count($allPermissions) ? 'admin' : 'manager')
+    : 'frontdesk';
+$isFrontdesk = !$isSuperadmin && $currentType === 'frontdesk';
+?>
+<div class="admin-card" style="max-width:560px;">
+  <div class="admin-card-title">Edit Admin</div>
+
+  <?php if (!empty($errors)): ?>
+    <div class="admin-auth-error">
+      <?php foreach ($errors as $error): ?><div><?= e($error) ?></div><?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+
+  <form method="post" action="/admin/users/<?= (int) $admin['id'] ?>/edit" enctype="multipart/form-data">
+    <?= csrf_field() ?>
+
+    <div class="field" style="margin-bottom:16px;">
+      <?php if (!empty($admin['photo_path'])): ?>
+        <img src="/admin/users/<?= (int) $admin['id'] ?>/photo" alt="" style="width:56px; height:56px; border-radius:50%; object-fit:cover; display:block; margin-bottom:8px;">
+      <?php endif; ?>
+      <label>Photo (optional — leave blank to keep current)</label>
+      <input type="file" name="photo" accept="image/*">
+    </div>
+
+    <div class="field" style="margin-bottom:16px;">
+      <label>Name</label>
+      <input type="text" name="name" value="<?= e($admin['name']) ?>" required>
+    </div>
+    <div class="field" style="margin-bottom:16px;">
+      <label>Email</label>
+      <input type="email" name="email" value="<?= e($admin['email']) ?>" required>
+    </div>
+    <?php if (!$isSuperadmin): ?>
+    <div class="field" style="margin-bottom:16px;">
+      <label>Phone <span style="font-weight:400;">(required — temporary credential and reset code are both texted here)</span></label>
+      <input type="tel" name="phone" value="<?= e($admin['phone'] ?? '') ?>" placeholder="07XXXXXXXX" required>
+    </div>
+    <label style="display:flex; align-items:center; gap:8px; font-weight:400; text-transform:none; font-size:0.85rem; color:var(--admin-text); margin-bottom:16px;">
+      <input type="checkbox" name="resend_pin" value="1">
+      Generate a new temporary <?= $isFrontdesk ? 'PIN' : 'password' ?> and text it to this account's phone (forces them to verify + reset on next sign-in)
+    </label>
+    <?php endif; ?>
+
+    <?php if (!$isSuperadmin): ?>
+      <div class="field" style="margin-bottom:16px;">
+        <label>Office</label>
+        <select name="office_id">
+          <option value="">— No office —</option>
+          <?php foreach ($offices as $office): ?>
+            <option value="<?= (int) $office['id'] ?>" <?= (int) ($admin['office_id'] ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label>Account type</label>
+        <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
+          <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+            <input type="radio" name="account_type" value="frontdesk" <?= $currentType === 'frontdesk' ? 'checked' : '' ?> style="margin-top:3px;">
+            <span><strong>Frontdesk</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Office desk only — bookings and parcels.</span></span>
+          </label>
+          <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+            <input type="radio" name="account_type" value="manager" <?= $currentType === 'manager' ? 'checked' : '' ?> style="margin-top:3px;">
+            <span><strong>Manager</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Plus Dashboard, Analytics, Reports, Customers, and messaging staff.</span></span>
+          </label>
+          <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+            <input type="radio" name="account_type" value="admin" <?= $currentType === 'admin' ? 'checked' : '' ?> style="margin-top:3px;">
+            <span><strong>Admin</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Everything Manager has, plus every other permission key. Signs in at /admin, same as Manager.</span></span>
+          </label>
+        </div>
+      </div>
+
+      <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px; margin-bottom:16px;">
+        <input type="hidden" name="can_mark_departed" value="0">
+        <input type="checkbox" name="can_mark_departed" value="1" <?= $canMarkDeparted ? 'checked' : '' ?> style="margin-top:3px;">
+        <span><strong>Can mark a bus "Departed"</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">
+          Manager and Admin have this by default. For Frontdesk it's off unless you tick it here — only tick it
+          for a Frontdesk account you specifically want to let record a bus's departure.
+        </span></span>
+      </label>
+    <?php endif; ?>
+
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button type="submit" class="admin-btn">Save</button>
+      <a href="/admin/users" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">Cancel</a>
+    </div>
+  </form>
+</div>

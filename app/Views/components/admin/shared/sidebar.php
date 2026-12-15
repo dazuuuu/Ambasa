@@ -1,21 +1,56 @@
 <?php
+use App\Core\Database;
+
 /** @var string $activeNav, string $adminName */
 $activeNav = $activeNav ?? '';
 $adminName = $adminName ?? 'Admin';
 $initial = strtoupper(substr($adminName, 0, 1));
 $role = $_SESSION['admin_role'] ?? 'admin';
 $permissions = $_SESSION['admin_permissions'] ?? [];
+$professions = $role === 'superadmin'
+    ? Database::connection()->query('SELECT id, name FROM professions ORDER BY name ASC')->fetchAll()
+    : [];
 
 $nav = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/admin/dashboard', 'icon' => 'home'],
-    ['key' => 'routes', 'label' => 'Routes', 'href' => '/admin/routes', 'icon' => 'map'],
-    ['key' => 'bookings', 'label' => 'Bookings', 'href' => '/admin/bookings', 'icon' => 'ticket'],
-    ['key' => 'fleet', 'label' => 'Fleet', 'href' => '/admin/fleet', 'icon' => 'bus'],
-    ['key' => 'analytics', 'label' => 'Analytics', 'href' => '/admin/analytics', 'icon' => 'chart'],
+    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/admin/dashboard', 'icon' => 'home', 'group' => 'Main'],
+    ['key' => 'routes', 'label' => 'Routes', 'href' => '/admin/routes', 'icon' => 'map', 'group' => 'Main'],
+    ['key' => 'bookings', 'label' => 'Bookings', 'href' => '/admin/bookings', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'Main'],
+    ['key' => 'parcels-send', 'label' => 'Parcels: Send', 'href' => '/admin/parcels/send', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+    ['key' => 'parcels-receive', 'label' => 'Parcels: Receive', 'href' => '/admin/parcels/receive', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+    ['key' => 'parcels-waiting', 'label' => 'Parcels: Waiting', 'href' => '/admin/parcels/waiting', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+    ['key' => 'parcels', 'label' => 'Parcels: Records', 'href' => '/admin/parcels', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+    ['key' => 'fleet', 'label' => 'Buses', 'href' => '/admin/fleet', 'icon' => 'bus', 'group' => 'Main'],
+    ['key' => 'analytics', 'label' => 'Analytics', 'href' => '/admin/analytics', 'icon' => 'chart', 'group' => 'Reports'],
+    ['key' => 'reports', 'label' => 'Reports', 'href' => '/admin/reports', 'icon' => 'reports', 'group' => 'Reports'],
+    ['key' => 'customers', 'label' => 'Customers', 'href' => '/admin/customers', 'icon' => 'users', 'group' => 'Reports'],
+    // Gated on the same 'customers' permission as the Customers page (Manager
+    // tier and above) — the route itself checks the same thing.
+    ['key' => 'staff-sms', 'label' => 'Message Staff', 'href' => '/admin/staff/sms', 'icon' => 'ticket', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
+    ['key' => 'complaints', 'label' => 'Complaints', 'href' => '/admin/complaints', 'icon' => 'reports', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
 ];
 
 if ($role === 'superadmin') {
-    $nav[] = ['key' => 'users', 'label' => 'Users', 'href' => '/admin/users', 'icon' => 'users'];
+    $nav[] = ['key' => 'offices', 'label' => 'Offices', 'href' => '/admin/offices', 'icon' => 'map', 'group' => 'Main'];
+    $nav[] = ['key' => 'staff', 'label' => 'Staff (all)', 'href' => '/admin/staff', 'icon' => 'staff', 'group' => 'Staff'];
+    // One direct link per profession (Drivers, Conductors, ...) so there's no
+    // extra click through a tiles page — a dedicated page people can bookmark.
+    foreach ($professions as $p) {
+        $nav[] = [
+            'key' => 'staff-profession-' . (int) $p['id'],
+            'label' => $p['name'],
+            'href' => '/admin/staff/profession/' . (int) $p['id'],
+            'icon' => 'staff',
+            'group' => 'Staff',
+        ];
+    }
+    $nav[] = ['key' => 'users', 'label' => 'All Admin Accounts', 'href' => '/admin/users', 'icon' => 'users', 'group' => 'Accounts'];
+    $nav[] = ['key' => 'users-frontdesk', 'label' => 'Frontdesk', 'href' => '/admin/users?type=frontdesk', 'icon' => 'users', 'group' => 'Accounts'];
+    $nav[] = ['key' => 'users-manager', 'label' => 'Managers', 'href' => '/admin/users?type=manager', 'icon' => 'users', 'group' => 'Accounts'];
+    $nav[] = ['key' => 'users-admin', 'label' => 'Admins', 'href' => '/admin/users?type=admin', 'icon' => 'users', 'group' => 'Accounts'];
+    $nav[] = ['key' => 'sms-templates', 'label' => 'SMS Templates', 'href' => '/admin/sms-templates', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'];
+    $nav[] = ['key' => 'settings', 'label' => 'Settings', 'href' => '/admin/settings', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
+} elseif (!empty($_SESSION['admin_office_id'])) {
+    $nav[] = ['key' => 'myoffice', 'label' => 'My Office', 'href' => '/admin/offices/' . (int) $_SESSION['admin_office_id'], 'icon' => 'map', 'alwaysAllowed' => true, 'group' => 'Main'];
 }
 
 $icons = [
@@ -25,6 +60,9 @@ $icons = [
     'bus' => '<rect x="3" y="6" width="18" height="11" rx="2"/><path d="M3 11h18M7 17v2M17 17v2"/>',
     'chart' => '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>',
     'users' => '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><circle cx="18" cy="9" r="2.3"/><path d="M15.5 20c0-2.2 1.8-4 4.5-4"/>',
+    'staff' => '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+    'reports' => '<path d="M9 17V9M15 17V5M3 21h18M5 17v-3"/>',
+    'parcel' => '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
 ];
 ?>
 <div class="admin-sidebar-backdrop" id="adminSidebarBackdrop"></div>
@@ -35,19 +73,22 @@ $icons = [
   </div>
 
   <nav class="admin-nav">
-    <?php foreach ($nav as $item):
-        $allowed = $role === 'superadmin' || in_array($item['key'], $permissions, true); ?>
-      <?php if ($allowed): ?>
+    <?php
+    $visibleNav = array_values(array_filter($nav, function ($item) use ($role, $permissions) {
+        return !empty($item['alwaysAllowed']) || $role === 'superadmin' || in_array($item['key'], $permissions, true);
+    }));
+    $lastGroup = null;
+    ?>
+    <?php foreach ($visibleNav as $item):
+        $group = $item['group'] ?? null;
+        if ($group !== null && $group !== $lastGroup):
+            $lastGroup = $group; ?>
+          <div class="admin-nav-group-title"><?= e($group) ?></div>
+        <?php endif; ?>
         <a href="<?= e($item['href']) ?>" class="<?= $activeNav === $item['key'] ? 'active' : '' ?>">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><?= $icons[$item['icon']] ?></svg>
           <?= e($item['label']) ?>
         </a>
-      <?php else: ?>
-        <span class="admin-nav-disabled" title="Not enabled for your account" style="display:flex; align-items:center; gap:12px; padding:11px 14px; color:#4a4f66; font-size:0.86rem; font-weight:600;">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><?= $icons[$item['icon']] ?></svg>
-          <?= e($item['label']) ?>
-        </span>
-      <?php endif; ?>
     <?php endforeach; ?>
   </nav>
 

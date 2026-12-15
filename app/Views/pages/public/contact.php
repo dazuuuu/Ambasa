@@ -14,7 +14,7 @@ $old = $old ?? [];
 
 <section class="section">
   <div class="container">
-    <div class="contact-grid">
+    <div class="contact-grid reveal">
       <div>
         <div class="contact-cards">
           <div class="contact-card">
@@ -52,9 +52,9 @@ $old = $old ?? [];
         <h3 style="margin-top:0; text-transform:uppercase;">Send a message</h3>
 
         <?php if ($status === 'success'): ?>
-          <p class="form-status success">Thanks<?= isset($old['name']) && $old['name'] !== '' ? ', ' . e(explode(' ', $old['name'])[0]) : '' ?> &mdash; we'll get back to you soon.</p>
+          <p class="form-status success">Thanks<?= isset($old['name']) && $old['name'] !== '' ? ', ' . e(explode(' ', $old['name'])[0]) : '' ?> &mdash; your message has been received. We'll contact you shortly.</p>
         <?php elseif ($status === 'error'): ?>
-          <p class="form-status error">Please fill in your name, a valid email and a message.</p>
+          <p class="form-status error">Please fill in your name, a valid phone number (07XXXXXXXX) and a message.</p>
         <?php endif; ?>
 
         <form id="contactForm" method="post" action="/contact" novalidate>
@@ -64,8 +64,8 @@ $old = $old ?? [];
               <input type="text" id="name" name="name" value="<?= old($old, 'name') ?>" required>
             </div>
             <div class="field">
-              <label for="email">Email</label>
-              <input type="email" id="email" name="email" value="<?= old($old, 'email') ?>" required>
+              <label for="phone">Phone number</label>
+              <input type="tel" id="phone" name="phone" value="<?= old($old, 'phone') ?>" placeholder="07XXXXXXXX" required>
             </div>
           </div>
           <div class="field">

@@ -40,6 +40,7 @@ $copy = $isSuper
   <?php if ($isSuper): ?>
     <a href="/admin">Staff sign in</a>
   <?php else: ?>
-    Superadmin? <a href="/admin/superadmin">Sign in here</a>
+    Superadmin? <a href="/admin/superadmin">Sign in here</a><br>
+    Frontdesk? <a href="/staff/login">Sign in with your PIN</a>
   <?php endif; ?>
 </div>

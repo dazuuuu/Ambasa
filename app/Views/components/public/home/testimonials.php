@@ -1,6 +1,6 @@
 <section class="section">
   <div class="container">
-    <div class="stats">
+    <div class="stats reveal">
       <div class="stat"><strong>12+</strong><span>Years on the road</span></div>
       <div class="stat"><strong>30+</strong><span>Vehicles in fleet</span></div>
       <div class="stat"><strong>240k</strong><span>Happy passengers</span></div>
@@ -11,7 +11,7 @@
 
 <section class="section section-muted">
   <div class="container">
-    <div class="section-head center">
+    <div class="section-head center reveal">
       <span class="eyebrow">What Passengers Say</span>
       <h2>Trusted on the Road</h2>
       <p>"Comfortable seats, and the driver called ahead when we were running early into

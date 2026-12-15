@@ -1,0 +1,105 @@
+/* Shared vertical bus seat diagram (2 seats | aisle | 2 seats, door at the
+   top) — bright, status-only colours so it reads clearly for any kind of
+   user (customers online, office staff). */
+
+.seatbus-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  font-size: 0.76rem;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.seatbus-dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+.seatbus-dot.seatbus-open { background: #22c55e; }
+.seatbus-dot.seatbus-booked { background: #eab308; }
+.seatbus-dot.seatbus-reserved { background: #9ca3af; }
+.seatbus-dot.seatbus-selected { background: #ef4444; }
+
+.seatbus-body {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  background: #fff;
+  border: 2px solid #1f2430;
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.seatbus-door {
+  width: 20px;
+  height: 32px;
+  border: 2px dashed #b9bdcc;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.seatbus-door span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 0.5rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8b90a8;
+}
+
+.seatbus-grid {
+  display: grid;
+  gap: 4px;
+}
+
+.seatbus-seat {
+  width: 26px;
+  height: 28px;
+  border-radius: 6px 6px 2px 2px;
+  border: none;
+  font-weight: 800;
+  font-size: 0.56rem;
+  cursor: pointer;
+  color: #0b1624;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding-top: 5px;
+}
+.seatbus-seat-back {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  right: 4px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.12);
+}
+.seatbus-seat-label {
+  position: relative;
+  margin-top: 5px;
+}
+
+.seatbus-seat.seatbus-open { background: #22c55e; color: #fff; }
+.seatbus-seat.seatbus-open .seatbus-seat-back { background: rgba(255, 255, 255, 0.35); }
+
+.seatbus-seat.seatbus-booked { background: #eab308; color: #43340a; cursor: not-allowed; }
+.seatbus-seat.seatbus-booked .seatbus-seat-back { background: rgba(0, 0, 0, 0.18); }
+
+.seatbus-seat.seatbus-reserved { background: #9ca3af; color: #fff; cursor: not-allowed; }
+.seatbus-seat.seatbus-reserved .seatbus-seat-back { background: rgba(0, 0, 0, 0.18); }
+
+.seatbus-seat.seatbus-selected { background: #ef4444 !important; color: #fff; box-shadow: 0 0 0 2px rgba(239,68,68,0.3); }
+.seatbus-seat.seatbus-selected .seatbus-seat-back { background: rgba(255, 255, 255, 0.35); }
+
+.seatbus-seat.seatbus-vip { box-shadow: 0 0 0 2px #f59e0b; }
+.seatbus-seat.seatbus-selected.seatbus-vip { box-shadow: 0 0 0 2px #f59e0b, 0 0 0 4px rgba(239,68,68,0.3); }
+
+.seatbus-seat:disabled { opacity: 1; }
+
+@media (max-width: 640px) {
+  .seatbus-body { padding: 8px; gap: 5px; }
+  .seatbus-seat { width: 24px; height: 26px; font-size: 0.52rem; }
+  .seatbus-door { width: 14px; height: 22px; }
+}

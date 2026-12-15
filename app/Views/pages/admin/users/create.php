@@ -1,18 +1,19 @@
 <?php
 /**
  * @var array $allPermissions
+ * @var array $offices
  * @var array $errors
  * @var array $old
+ * @var string|null $lockedType
  */
-$permissionLabels = [
-    'dashboard' => 'Dashboard', 'routes' => 'Routes', 'bookings' => 'Bookings',
-    'fleet' => 'Fleet', 'analytics' => 'Analytics',
-];
-$selected = $old['permissions'] ?? [];
+$selectedType = $old['account_type'] ?? ($lockedType ?? 'frontdesk');
+$typeLabels = ['frontdesk' => 'Frontdesk', 'manager' => 'Manager', 'admin' => 'Admin'];
 ?>
 <div class="admin-card" style="max-width:520px;">
-  <div class="admin-card-title">New Admin Account</div>
-  <h2 style="font-size:1.05rem; margin:4px 0 20px; text-transform:none;">Create a limited-access admin</h2>
+  <div class="admin-card-title">New <?= $lockedType ? e($typeLabels[$lockedType]) . ' ' : '' ?>Admin Account</div>
+  <h2 style="font-size:1.05rem; margin:4px 0 20px; text-transform:none;">
+    A temporary sign-in credential is generated and texted automatically — nobody types a password or PIN for someone else.
+  </h2>
 
   <?php if (!empty($errors)): ?>
     <div class="admin-auth-error">
@@ -31,24 +32,62 @@ $selected = $old['permissions'] ?? [];
       <input type="email" name="email" value="<?= old($old, 'email') ?>" required>
     </div>
     <div class="field" style="margin-bottom:16px;">
-      <label>Password</label>
-      <input type="password" name="password" minlength="8" required>
+      <label>Phone <span style="font-weight:400;">(required — their temporary PIN/password and reset code are both texted here)</span></label>
+      <input type="tel" name="phone" value="<?= old($old, 'phone') ?>" placeholder="07XXXXXXXX" required>
     </div>
 
-    <div class="field" style="margin-bottom:22px;">
-      <label>Allowed features</label>
-      <div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
-        <?php foreach ($allPermissions as $key): ?>
-          <label style="display:flex; align-items:center; gap:8px; font-weight:400; text-transform:none; font-size:0.85rem; color:var(--admin-text);">
-            <input type="checkbox" name="permissions[]" value="<?= e($key) ?>" <?= in_array($key, $selected, true) ? 'checked' : '' ?>>
-            <?= e($permissionLabels[$key] ?? $key) ?>
-          </label>
+    <div class="field" style="margin-bottom:16px;">
+      <label>Office</label>
+      <select name="office_id">
+        <option value="">— No office —</option>
+        <?php foreach ($offices as $office): ?>
+          <option value="<?= (int) $office['id'] ?>" <?= (int) ($old['office_id'] ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
         <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="field" style="margin-bottom:22px;">
+      <label>Or create a new office</label>
+      <input type="text" name="new_office_name" placeholder="e.g. Mombasa Office">
+    </div>
+
+    <?php if ($lockedType): ?>
+      <input type="hidden" name="account_type" value="<?= e($lockedType) ?>">
+      <p style="font-size:0.82rem; color:var(--admin-text-soft); margin:0 0 18px;">Account type: <strong><?= e($typeLabels[$lockedType]) ?></strong> (set by the page you came from — <a href="/admin/users/create">choose a different tier here</a>).</p>
+    <?php else: ?>
+    <div class="field" style="margin-bottom:22px;">
+      <label>Account type</label>
+      <div style="display:flex; flex-direction:column; gap:10px; margin-top:8px;">
+        <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+          <input type="radio" name="account_type" value="frontdesk" <?= $selectedType === 'frontdesk' ? 'checked' : '' ?> style="margin-top:3px;">
+          <span><strong>Frontdesk</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Office desk only — bookings and parcels. Signs in with a PIN texted to their phone.</span></span>
+        </label>
+        <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+          <input type="radio" name="account_type" value="manager" <?= $selectedType === 'manager' ? 'checked' : '' ?> style="margin-top:3px;">
+          <span><strong>Manager</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Everything Frontdesk has, plus Dashboard, Analytics, Reports, Customers, and messaging staff. Can't manage offices, staff, buses, routes, or other admin accounts.</span></span>
+        </label>
+        <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+          <input type="radio" name="account_type" value="admin" <?= $selectedType === 'admin' ? 'checked' : '' ?> style="margin-top:3px;">
+          <span><strong>Admin</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Everything Manager has, plus every other permission key. Signs in at the same /admin page as Manager. Offices, staff, buses, routes, other admin accounts and system settings stay superadmin-only.</span></span>
+        </label>
       </div>
     </div>
+    <?php endif; ?>
+
+    <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px; margin-bottom:16px;">
+      <input type="hidden" name="can_mark_departed" value="0">
+      <input type="checkbox" name="can_mark_departed" value="1" <?= $selectedType !== 'frontdesk' ? 'checked' : '' ?> style="margin-top:3px;">
+      <span><strong>Can mark a bus "Departed"</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">
+        Manager and Admin have this by default. For Frontdesk it's off unless you tick it here — only tick it
+        for a Frontdesk account you specifically want to let record a bus's departure.
+      </span></span>
+    </label>
+
+    <p style="font-size:0.82rem; color:var(--admin-text-soft); margin:0 0 18px;">
+      After signing in with the temporary credential, they'll be asked to verify a code texted to their phone, then set their own PIN/password.
+    </p>
 
     <div style="display:flex; gap:10px;">
-      <button type="submit" class="admin-btn">Create admin</button>
+      <button type="submit" class="admin-btn">Create account &amp; text credential</button>
       <a href="/admin/users" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">Cancel</a>
     </div>
   </form>

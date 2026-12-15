@@ -19,7 +19,7 @@ $statusLabels = ['completed' => 'Completed', 'confirmed' => 'Confirmed', 'cancel
     <div class="admin-card-title">Today</div>
     <h2>Today's Bookings</h2>
     <div class="value"><?= $todayCount ?> <small>trips booked</small></div>
-    <p>$<?= number_format($todayRevenue, 2) ?> in fares collected so far today, across every route.</p>
+    <p>KES <?= money($todayRevenue) ?> in fares collected so far today, across every route.</p>
     <a href="/admin/dashboard" class="admin-btn">View more</a>
   </div>
 

@@ -8,7 +8,8 @@ $pageTitle = $pageTitle ?? 'Admin — Ambasa Liner';
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= e($pageTitle) ?></title>
-<link rel="icon" href="/assets/img/logo-ambasa-liner.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/img/icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/assets/img/icons/icon-512.png">
 <link rel="stylesheet" href="/assets/css/admin.css?v=<?= asset_version('css/admin.css') ?>">
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#eef2fc">
@@ -25,5 +26,6 @@ if ('serviceWorker' in navigator) {
 </head>
 <body class="admin-body admin-auth-body">
 <?= $content ?>
+<script src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 </body>
 </html>

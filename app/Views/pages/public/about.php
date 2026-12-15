@@ -8,7 +8,7 @@
 
 <section class="section">
   <div class="container">
-    <div class="about-grid">
+    <div class="about-grid reveal">
       <div class="about-photo"></div>
       <div class="about-copy">
         <span class="eyebrow">Our Story</span>
@@ -43,7 +43,7 @@
 
 <section class="section section-muted">
   <div class="container">
-    <div class="stats">
+    <div class="stats reveal">
       <div class="stat"><strong>12+</strong><span>Years on the road</span></div>
       <div class="stat"><strong>30+</strong><span>Vehicles in fleet</span></div>
       <div class="stat"><strong>240k</strong><span>Happy passengers</span></div>
@@ -54,27 +54,27 @@
 
 <section class="section">
   <div class="container">
-    <div class="section-head center">
+    <div class="section-head center reveal">
       <span class="eyebrow">Leadership</span>
       <h2>Meet the Team</h2>
     </div>
     <div class="grid-4">
-      <div class="team-card">
+      <div class="team-card reveal">
         <div class="photo"></div>
         <h3>Daniel Mwangi</h3>
         <span>Chief Executive</span>
       </div>
-      <div class="team-card">
+      <div class="team-card reveal">
         <div class="photo"></div>
         <h3>Amina Hassan</h3>
         <span>Operations Lead</span>
       </div>
-      <div class="team-card">
+      <div class="team-card reveal">
         <div class="photo"></div>
         <h3>Samuel Osei</h3>
         <span>Fleet Manager</span>
       </div>
-      <div class="team-card">
+      <div class="team-card reveal">
         <div class="photo"></div>
         <h3>Grace Wanjiru</h3>
         <span>Customer Care</span>
@@ -85,7 +85,7 @@
 
 <section class="section section-muted">
   <div class="container">
-    <div class="cta-band">
+    <div class="cta-band reveal">
       <div>
         <h3>Have questions about Ambasa Liner?</h3>
         <p>Our support team is online every day from 6am to 9pm.</p>
