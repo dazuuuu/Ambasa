@@ -71,10 +71,28 @@ if (!function_exists('generate_receipt_number')) {
     }
 }
 
+if (!function_exists('generate_pnr')) {
+    function generate_pnr(): string
+    {
+        return 'PNR' . strtoupper(substr(bin2hex(random_bytes(5)), 0, 8));
+    }
+}
+
 if (!function_exists('generate_parcel_code')) {
+    // One continuous counter across every office, not per-office — the first
+    // parcel booked anywhere is PR00001, the next (whichever office books it)
+    // is PR00002, and so on.
     function generate_parcel_code(): string
     {
-        return 'PCL' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+        $pdo = Database::connection();
+        $pdo->prepare(
+            "INSERT INTO settings (setting_key, setting_value) VALUES ('parcel_sequence', '1')
+             ON DUPLICATE KEY UPDATE setting_value = CAST(setting_value AS UNSIGNED) + 1"
+        )->execute();
+        $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'parcel_sequence'");
+        $stmt->execute();
+
+        return 'PR' . str_pad((string) $stmt->fetchColumn(), 5, '0', STR_PAD_LEFT);
     }
 }
 
@@ -120,5 +138,67 @@ if (!function_exists('online_booking_enabled')) {
     function online_booking_enabled(): bool
     {
         return setting('online_booking_enabled', '1') === '1';
+    }
+}
+
+// Short signature embedded in a receipt's QR code so a manager/admin can scan
+// it and confirm the receipt really came from this system (not a forged
+// printout) — not real security, just tamper-evidence for a physical slip.
+if (!function_exists('receipt_verify_hash')) {
+    function receipt_verify_hash(string $code): string
+    {
+        return substr(hash_hmac('sha256', $code, 'ambasa-liner-receipt-verify-2026'), 0, 12);
+    }
+}
+
+// Named boarding/drop-off stops for a town (e.g. "Nairobi" matches a trip
+// origin of "Nairobi Eastlight" too, via a loose LIKE match) — used to
+// populate the pickup/drop-off choice on both booking forms.
+if (!function_exists('pickup_points_for')) {
+    function pickup_points_for(string $townOrPlace, ?int $routeId = null): array
+    {
+        $stmt = Database::connection()->prepare(
+            'SELECT name FROM pickup_points WHERE is_active = 1 AND price > 0
+             AND route_id <=> :route_id ORDER BY name ASC'
+        );
+        $stmt->execute(['route_id' => $routeId]);
+        $points = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+        return array_values(array_unique($points));
+    }
+}
+
+// The same named point (e.g. "Laisamis") can price differently depending on
+// direction of travel — a route-linked row (route_id set) always wins over a
+// general one (route_id NULL) for the same name, so $routeId lets a point be
+// priced per route instead of one fare for every route through that town.
+if (!function_exists('pickup_point_fares')) {
+    function pickup_point_fares(string $townOrPlace, ?int $routeId = null): array
+    {
+        $stmt = Database::connection()->prepare(
+            'SELECT id, town, name, price, route_id, stop_type FROM pickup_points WHERE is_active = 1
+             AND route_id <=> :route_id AND price > 0
+             AND (LOWER(:place) LIKE CONCAT("%", LOWER(town), "%")
+                  OR LOWER(town) LIKE CONCAT("%", LOWER(:place2), "%"))
+             ORDER BY name ASC'
+        );
+        $stmt->execute(['place' => $townOrPlace, 'place2' => $townOrPlace, 'route_id' => $routeId]);
+        $points = $stmt->fetchAll();
+
+        // Prices are directional: only points configured for this exact route
+        // are offered, so a missing return route cannot inherit another fare.
+        $byName = [];
+        foreach ($points as $p) {
+            $byName[$p['name']] = $p;
+        }
+
+        return array_values($byName);
+    }
+}
+
+if (!function_exists('receipt_qr_url')) {
+    function receipt_qr_url(string $data): string
+    {
+        return 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' . urlencode($data);
     }
 }

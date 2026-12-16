@@ -1,7 +1,41 @@
 <?php
-/** @var array $offices, array $buses, array $routes, array $stopsByRoute, array $rotationByRoute */
+/** @var array $offices, array $buses, array $routes, array $globalPickupPoints, array $pickupPointsByRoute, array $stopsByRoute, array $rotationByRoute */
 $stopsByRoute = $stopsByRoute ?? [];
 $rotationByRoute = $rotationByRoute ?? [];
+$globalPickupPoints = $globalPickupPoints ?? [];
+$pickupPointsByRoute = $pickupPointsByRoute ?? [];
+// Renders the stop selector shared by the existing-route rows and the
+// new-route template: real offices, then this route's own linked major
+// stops and drop-off points, then any general-purpose (unlinked) points.
+$renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use ($offices, $globalPickupPoints, $pickupPointsByRoute) {
+    $routePoints = $routeId ? ($pickupPointsByRoute[(int) $routeId] ?? []) : [];
+    $majorPoints = array_values(array_filter($routePoints, fn ($p) => $p['stop_type'] === 'major'));
+    $dropoffPoints = array_values(array_filter($routePoints, fn ($p) => $p['stop_type'] === 'dropoff'));
+
+    echo '<option value="">— Remove this stop —</option>';
+    echo '<optgroup label="Offices">';
+    foreach ($offices as $office) {
+        $sel = ($selectedType === 'office' && (int) $selectedId === (int) $office['id']) ? 'selected' : '';
+        echo '<option value="office:' . (int) $office['id'] . '" ' . $sel . '>' . e($office['name']) . '</option>';
+    }
+    echo '</optgroup>';
+
+    $renderPointGroup = function (string $label, array $points) use ($selectedType, $selectedId) {
+        if (!$points) {
+            return;
+        }
+        echo '<optgroup label="' . e($label) . '">';
+        foreach ($points as $point) {
+            $sel = ($selectedType === 'point' && (int) $selectedId === (int) $point['id']) ? 'selected' : '';
+            echo '<option value="point:' . (int) $point['id'] . '" ' . $sel . '>' . e($point['town']) . ' — ' . e($point['name']) . '</option>';
+        }
+        echo '</optgroup>';
+    };
+
+    $renderPointGroup('Major Stops (this route)', $majorPoints);
+    $renderPointGroup('Drop-off Points (this route)', $dropoffPoints);
+    $renderPointGroup('Pickup / Drop-off Points (general)', $globalPickupPoints);
+};
 ?>
 <div class="admin-card" style="margin-bottom:20px;">
   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
@@ -13,7 +47,7 @@ $rotationByRoute = $rotationByRoute ?? [];
   </div>
   <p style="color:var(--admin-text-soft); font-size:0.84rem; margin:0 0 16px;">
     Each route is a recurring template — "Bus X leaves this office at this time for this destination, at this price,
-    every day". A route can also pass through stops along the way (offices in between), each priced from the origin.
+    every day". A route can also pass through stops along the way (offices, or named pickup/drop-off points), each priced from the origin.
     A daily cron job (or the button above) turns every active route into the next few days' actual trips automatically.
   </p>
 
@@ -53,7 +87,7 @@ $rotationByRoute = $rotationByRoute ?? [];
                 —
               <?php else: ?>
                 <?php foreach ($stops as $stop): ?>
-                  <?= e($stop['office_name']) ?> (KES <?= money($stop['price']) ?>)<?= $stop !== end($stops) ? ' &rsaquo; ' : '' ?>
+                  <?= e($stop['stop_display_name'] ?? $stop['stop_name']) ?> (KES <?= money($stop['price']) ?>)<?= $stop !== end($stops) ? ' &rsaquo; ' : '' ?>
                 <?php endforeach; ?>
               <?php endif; ?>
             </td>
@@ -129,10 +163,7 @@ $rotationByRoute = $rotationByRoute ?? [];
                       <div class="admin-row admin-row-2b js-stop-row" style="margin-bottom:8px;">
                         <div class="field" style="margin:0;">
                           <select name="stop_office_id[]">
-                            <option value="">— Remove this stop —</option>
-                            <?php foreach ($offices as $office): ?>
-                              <option value="<?= (int) $office['id'] ?>" <?= (int) $office['id'] === (int) $stop['office_id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
-                            <?php endforeach; ?>
+                            <?php $renderStopOptions($stop['pickup_point_id'] ? 'point' : 'office', $stop['pickup_point_id'] ?: $stop['office_id'], $route['id']); ?>
                           </select>
                         </div>
                         <div class="field" style="margin:0;">
@@ -141,7 +172,19 @@ $rotationByRoute = $rotationByRoute ?? [];
                       </div>
                     <?php endforeach; ?>
                   </div>
-                  <button type="button" class="admin-logout js-add-stop" style="width:auto; padding:6px 12px;">+ Add stop</button>
+                  <button type="button" class="admin-logout js-add-stop" data-route-id="<?= (int) $route['id'] ?>" style="width:auto; padding:6px 12px;">+ Add stop</button>
+                  <template id="routeStopRowTemplate-<?= (int) $route['id'] ?>">
+                    <div class="admin-row admin-row-2b js-stop-row" style="margin-bottom:8px;">
+                      <div class="field" style="margin:0;">
+                        <select name="stop_office_id[]">
+                          <?php $renderStopOptions(null, null, $route['id']); ?>
+                        </select>
+                      </div>
+                      <div class="field" style="margin:0;">
+                        <input type="number" step="1" min="0" name="stop_price[]" placeholder="Fare from origin (KES)">
+                      </div>
+                    </div>
+                  </template>
                 </div>
 
                 <div style="margin-top:14px;">
@@ -263,10 +306,7 @@ $rotationByRoute = $rotationByRoute ?? [];
   <div class="admin-row admin-row-2b js-stop-row" style="margin-bottom:8px;">
     <div class="field" style="margin:0;">
       <select name="stop_office_id[]">
-        <option value="">Select stop office</option>
-        <?php foreach ($offices as $office): ?>
-          <option value="<?= (int) $office['id'] ?>"><?= e($office['name']) ?></option>
-        <?php endforeach; ?>
+        <?php $renderStopOptions(null, null, null); ?>
       </select>
     </div>
     <div class="field" style="margin:0;">
@@ -324,7 +364,10 @@ $rotationByRoute = $rotationByRoute ?? [];
 
   document.querySelectorAll('.js-add-stop').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      btn.previousElementSibling.appendChild(stopTemplate.content.cloneNode(true));
+      const routeId = btn.getAttribute('data-route-id');
+      const perRouteTemplate = routeId ? document.getElementById('routeStopRowTemplate-' + routeId) : null;
+      const useTemplate = perRouteTemplate || stopTemplate;
+      btn.previousElementSibling.appendChild(useTemplate.content.cloneNode(true));
     });
   });
   document.querySelectorAll('.js-add-rotation').forEach(function (btn) {

@@ -1,7 +1,10 @@
 <?php
-/** @var array $trips, array $buses, bool $isSuperadmin, string $browseDate, bool $isToday */
+/** @var array $trips, array $buses, bool $isSuperadmin, bool $canAssignBus, string $browseDate, bool $isToday, bool $showAll, bool $hasOwnOffice */
+$canAssignBus = $canAssignBus ?? false;
 $browseDate = $browseDate ?? date('Y-m-d');
 $isToday = $isToday ?? ($browseDate === date('Y-m-d'));
+$showAll = $showAll ?? false;
+$hasOwnOffice = $hasOwnOffice ?? false;
 ?>
 <div class="admin-card" style="margin-bottom:20px;">
   <div class="admin-card-title" style="margin-bottom:12px;">Jump to a date</div>
@@ -26,8 +29,23 @@ $isToday = $isToday ?? ($browseDate === date('Y-m-d'));
     <div class="admin-card-title" style="margin:0;">
       <?= $isToday ? "Today's Trips — " . e(date('l, j F Y', strtotime($browseDate))) : 'Trips on ' . e(date('l, j F Y', strtotime($browseDate))) ?>
     </div>
-    <a href="/admin/bookings/trips/create" class="admin-btn">Schedule Trip</a>
+    <?php if ($isSuperadmin): ?>
+      <a href="/admin/bookings/trips/create" class="admin-btn">Schedule Trip</a>
+    <?php endif; ?>
   </div>
+
+  <?php if ($hasOwnOffice): ?>
+    <p style="font-size:0.84rem; margin:0 0 16px;">
+      <?php if ($showAll): ?>
+        Showing every office's trips — you can book or reserve a seat on any route for a customer, and it'll show up at that route's own office too.
+        <a href="?<?= http_build_query(array_filter(['date' => $isToday ? null : $browseDate, 'all' => '0'])) ?>">Show only my office's trips</a>
+      <?php else: ?>
+        Showing only your office's trips.
+        <a href="?<?= http_build_query(array_filter(['date' => $isToday ? null : $browseDate])) ?>">Show every office's trips</a>
+        — to book a seat on another route for someone (e.g. a return leg from another town).
+      <?php endif; ?>
+    </p>
+  <?php endif; ?>
 
   <?php if (empty($trips)): ?>
     <p style="color:var(--admin-text-soft); font-size:0.88rem;">
@@ -59,9 +77,12 @@ $isToday = $isToday ?? ($browseDate === date('Y-m-d'));
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= (int) $t['seats_taken'] ?>/49</td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-align:right; white-space:nowrap;">
               <a href="/admin/bookings/trip/<?= (int) $t['id'] ?>#walkinForm" class="admin-btn" style="padding:6px 14px;">Book</a>
-              <a href="/admin/bookings/trip/<?= (int) $t['id'] ?>" class="admin-logout" style="width:auto; padding:6px 14px; text-decoration:none;">Travel List</a>
-              <button type="button" class="admin-logout" style="width:auto; padding:6px 10px;" onclick="document.getElementById('tripEdit<?= (int) $t['id'] ?>').style.display='table-row';">Edit</button>
+              <a href="/admin/travel-list?trip_id=<?= (int) $t['id'] ?>" class="admin-logout" style="width:auto; padding:6px 14px; text-decoration:none;">Travel List</a>
+              <?php if ($canAssignBus): ?>
+                <button type="button" class="admin-logout" style="width:auto; padding:6px 10px;" onclick="document.getElementById('tripAssignBus<?= (int) $t['id'] ?>').style.display='table-row';">Assign Bus</button>
+              <?php endif; ?>
               <?php if ($isSuperadmin): ?>
+                <button type="button" class="admin-logout" style="width:auto; padding:6px 10px;" onclick="document.getElementById('tripEdit<?= (int) $t['id'] ?>').style.display='table-row';">Edit</button>
                 <form method="post" action="/admin/bookings/trips/<?= (int) $t['id'] ?>/delete" style="display:inline;" onsubmit="return confirm('Delete this trip and its bookings?');">
                   <?= csrf_field() ?>
                   <button type="submit" class="admin-logout" style="width:auto; padding:6px 10px; color:var(--admin-red, #d33);">Delete</button>
@@ -69,6 +90,25 @@ $isToday = $isToday ?? ($browseDate === date('Y-m-d'));
               <?php endif; ?>
             </td>
           </tr>
+          <?php if ($canAssignBus): ?>
+          <tr id="tripAssignBus<?= (int) $t['id'] ?>" style="display:none; background:var(--admin-bg-muted, rgba(127,127,127,0.04));">
+            <td colspan="8">
+              <form method="post" action="/admin/bookings/trips/<?= (int) $t['id'] ?>/assign-bus" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; padding:10px 0;">
+                <?= csrf_field() ?>
+                <div class="field" style="margin:0;">
+                  <label>Bus travelling today</label>
+                  <select name="bus_id" required>
+                    <?php foreach ($buses as $bus): ?>
+                      <option value="<?= (int) $bus['id'] ?>" <?= (int) $bus['id'] === (int) $t['bus_id'] ? 'selected' : '' ?>><?= e($bus['name']) ?></option>
+                    <?php endforeach; ?>
+                  </select>
+                </div>
+                <button type="submit" class="admin-btn">Save Assignment</button>
+              </form>
+            </td>
+          </tr>
+          <?php endif; ?>
+          <?php if ($isSuperadmin): ?>
           <tr id="tripEdit<?= (int) $t['id'] ?>" style="display:none; background:var(--admin-bg-muted, rgba(127,127,127,0.04));">
             <td colspan="8">
               <form method="post" action="/admin/bookings/trips/<?= (int) $t['id'] ?>/edit" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; padding:10px 0;">
@@ -105,6 +145,7 @@ $isToday = $isToday ?? ($browseDate === date('Y-m-d'));
               </form>
             </td>
           </tr>
+          <?php endif; ?>
         <?php endforeach; ?>
       </tbody>
     </table>

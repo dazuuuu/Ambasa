@@ -1,4 +1,10 @@
-<?php /** @var bool $bookingEnabled */ $bookingEnabled = $bookingEnabled ?? true; ?>
+<?php
+/** @var bool $bookingEnabled, array $fromOptions, array $toOptions, array $segments */
+$bookingEnabled = $bookingEnabled ?? true;
+$fromOptions = $fromOptions ?? [];
+$toOptions = $toOptions ?? [];
+$segments = $segments ?? [];
+?>
 <?php if (!$bookingEnabled): ?>
 <div class="bk-hero">
   <div class="container">
@@ -24,15 +30,17 @@
       <div class="bk-field">
         <label>From</label>
         <select name="from" id="bkFrom">
-          <option value="Nairobi">Nairobi</option>
-          <option value="Moyale">Moyale</option>
+          <?php foreach ($fromOptions as $from): ?>
+            <option value="<?= e($from) ?>"><?= e($from) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
       <div class="bk-field">
         <label>To</label>
         <select name="to" id="bkTo">
-          <option value="Moyale">Moyale</option>
-          <option value="Nairobi">Nairobi</option>
+          <?php foreach ($toOptions as $to): ?>
+            <option value="<?= e($to) ?>"><?= e($to) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
       <div class="bk-field">
@@ -45,11 +53,17 @@
 </div>
 
 <script>
+window.ambasaBookingSegments = <?= json_encode($segments, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 document.getElementById('bkFrom').addEventListener('change', function () {
-  document.getElementById('bkTo').value = this.value === 'Nairobi' ? 'Moyale' : 'Nairobi';
-});
-document.getElementById('bkTo').addEventListener('change', function () {
-  document.getElementById('bkFrom').value = this.value === 'Nairobi' ? 'Moyale' : 'Nairobi';
+  var from = this.value;
+  var to = document.getElementById('bkTo');
+  var valid = window.ambasaBookingSegments.filter(function (segment) {
+    return segment.from === from;
+  }).map(function (segment) { return segment.to; });
+  var unique = Array.from(new Set(valid));
+  to.innerHTML = unique.map(function (name) {
+    return '<option value="' + name.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">' + name.replace(/&/g, '&amp;') + '</option>';
+  }).join('');
 });
 </script>
 <?php endif; ?>

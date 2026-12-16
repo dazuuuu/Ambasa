@@ -47,6 +47,17 @@ function resolve_bus_for_route(PDO $pdo, array $route, string $travelDate): int
 
 function create_trip_for_route_date(PDO $pdo, array $route, string $travelDate): bool
 {
+    // Never generate for inactive, unpriced, or bus-less routes.
+    if ((int) ($route['is_active'] ?? 0) !== 1 || (float) ($route['price'] ?? 0) <= 0) {
+        return false;
+    }
+
+    $busExists = $pdo->prepare('SELECT id FROM buses WHERE id = :id LIMIT 1');
+    $busExists->execute(['id' => (int) $route['bus_id']]);
+    if (!$busExists->fetch()) {
+        return false;
+    }
+
     $exists = $pdo->prepare('SELECT id FROM trips WHERE route_id = :route_id AND travel_date = :date LIMIT 1');
     $exists->execute(['route_id' => $route['id'], 'date' => $travelDate]);
 

@@ -7,50 +7,69 @@ $adminName = $adminName ?? 'Admin';
 $initial = strtoupper(substr($adminName, 0, 1));
 $role = $_SESSION['admin_role'] ?? 'admin';
 $permissions = $_SESSION['admin_permissions'] ?? [];
+$tierLabels = [
+    'frontdesk' => 'Frontdesk', 'conductor' => 'Conductor', 'manager' => 'Manager',
+    'admin' => 'Admin', 'superadmin' => 'Superadmin',
+];
+$accountTypeLabel = $tierLabels[$_SESSION['admin_account_type'] ?? ''] ?? ($role === 'superadmin' ? 'Superadmin' : 'Admin');
 $professions = $role === 'superadmin'
     ? Database::connection()->query('SELECT id, name FROM professions ORDER BY name ASC')->fetchAll()
     : [];
 
-$nav = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/admin/dashboard', 'icon' => 'home', 'group' => 'Main'],
-    ['key' => 'routes', 'label' => 'Routes', 'href' => '/admin/routes', 'icon' => 'map', 'group' => 'Main'],
-    ['key' => 'bookings', 'label' => 'Bookings', 'href' => '/admin/bookings', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'Main'],
-    ['key' => 'parcels-send', 'label' => 'Parcels: Send', 'href' => '/admin/parcels/send', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
-    ['key' => 'parcels-receive', 'label' => 'Parcels: Receive', 'href' => '/admin/parcels/receive', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
-    ['key' => 'parcels-waiting', 'label' => 'Parcels: Waiting', 'href' => '/admin/parcels/waiting', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
-    ['key' => 'parcels', 'label' => 'Parcels: Records', 'href' => '/admin/parcels', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
-    ['key' => 'fleet', 'label' => 'Buses', 'href' => '/admin/fleet', 'icon' => 'bus', 'group' => 'Main'],
-    ['key' => 'analytics', 'label' => 'Analytics', 'href' => '/admin/analytics', 'icon' => 'chart', 'group' => 'Reports'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => '/admin/reports', 'icon' => 'reports', 'group' => 'Reports'],
-    ['key' => 'customers', 'label' => 'Customers', 'href' => '/admin/customers', 'icon' => 'users', 'group' => 'Reports'],
-    // Gated on the same 'customers' permission as the Customers page (Manager
-    // tier and above) — the route itself checks the same thing.
-    ['key' => 'staff-sms', 'label' => 'Message Staff', 'href' => '/admin/staff/sms', 'icon' => 'ticket', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
-    ['key' => 'complaints', 'label' => 'Complaints', 'href' => '/admin/complaints', 'icon' => 'reports', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
-];
+if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
+    $nav = [
+        ['key' => 'conductor', 'label' => "Today's Trips", 'href' => '/admin/conductor', 'icon' => 'bus', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'printer-setup', 'label' => 'Printer Setup', 'href' => '/admin/printer-setup', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'],
+        ['key' => 'notifications', 'label' => 'Notifications', 'href' => '/admin/notifications', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'],
+    ];
+} else {
+    $nav = [
+        ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => '/admin/dashboard', 'icon' => 'home', 'group' => 'Main'],
+        ['key' => 'routes', 'label' => 'Routes', 'href' => '/admin/routes', 'icon' => 'map', 'group' => 'Main'],
+        ['key' => 'bookings', 'label' => 'Bookings', 'href' => '/admin/bookings', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'travel-list', 'label' => 'Travel List', 'href' => '/admin/travel-list', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'parcels-send', 'label' => 'Parcels: Send', 'href' => '/admin/parcels/send', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'parcels-receive', 'label' => 'Parcels: Receive', 'href' => '/admin/parcels/receive', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'parcels-waiting', 'label' => 'Parcels: Waiting', 'href' => '/admin/parcels/waiting', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'parcels', 'label' => 'Parcels: Records', 'href' => '/admin/parcels', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'fleet', 'label' => 'Buses', 'href' => '/admin/fleet', 'icon' => 'bus', 'group' => 'Main'],
+        ['key' => 'analytics', 'label' => 'Analytics', 'href' => '/admin/analytics', 'icon' => 'chart', 'group' => 'Reports'],
+        ['key' => 'reports', 'label' => 'Reports', 'href' => '/admin/reports', 'icon' => 'reports', 'alwaysAllowed' => in_array($_SESSION['admin_account_type'] ?? '', ['frontdesk', 'manager'], true), 'group' => 'Reports'],
+        ['key' => 'customers', 'label' => 'Customers', 'href' => '/admin/customers', 'icon' => 'users', 'group' => 'Reports'],
+        // Gated on the same 'customers' permission as the Customers page (Manager
+        // tier and above) — the route itself checks the same thing.
+        ['key' => 'staff-sms', 'label' => 'Message Staff', 'href' => '/admin/staff/sms', 'icon' => 'ticket', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
+        ['key' => 'complaints', 'label' => 'Complaints', 'href' => '/admin/complaints', 'icon' => 'reports', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
+        ['key' => 'printer-setup', 'label' => 'Printer Setup', 'href' => '/admin/printer-setup', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'],
+        ['key' => 'notifications', 'label' => 'Notifications', 'href' => '/admin/notifications', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'],
+    ];
 
-if ($role === 'superadmin') {
-    $nav[] = ['key' => 'offices', 'label' => 'Offices', 'href' => '/admin/offices', 'icon' => 'map', 'group' => 'Main'];
-    $nav[] = ['key' => 'staff', 'label' => 'Staff (all)', 'href' => '/admin/staff', 'icon' => 'staff', 'group' => 'Staff'];
-    // One direct link per profession (Drivers, Conductors, ...) so there's no
-    // extra click through a tiles page — a dedicated page people can bookmark.
-    foreach ($professions as $p) {
-        $nav[] = [
-            'key' => 'staff-profession-' . (int) $p['id'],
-            'label' => $p['name'],
-            'href' => '/admin/staff/profession/' . (int) $p['id'],
-            'icon' => 'staff',
-            'group' => 'Staff',
-        ];
+    if ($role === 'superadmin') {
+        $nav[] = ['key' => 'offices', 'label' => 'Offices', 'href' => '/admin/offices', 'icon' => 'map', 'group' => 'Main'];
+        $nav[] = ['key' => 'staff', 'label' => 'Staff (all)', 'href' => '/admin/staff', 'icon' => 'staff', 'group' => 'Staff'];
+        // One direct link per profession (Drivers, Conductors, ...) so there's no
+        // extra click through a tiles page — a dedicated page people can bookmark.
+        foreach ($professions as $p) {
+            $nav[] = [
+                'key' => 'staff-profession-' . (int) $p['id'],
+                'label' => $p['name'],
+                'href' => '/admin/staff/profession/' . (int) $p['id'],
+                'icon' => 'staff',
+                'group' => 'Staff',
+            ];
+        }
+        $nav[] = ['key' => 'users', 'label' => 'All Admin Accounts', 'href' => '/admin/users', 'icon' => 'users', 'group' => 'Accounts'];
+        $nav[] = ['key' => 'users-frontdesk', 'label' => 'Frontdesk', 'href' => '/admin/users?type=frontdesk', 'icon' => 'users', 'group' => 'Accounts'];
+        $nav[] = ['key' => 'users-manager', 'label' => 'Managers', 'href' => '/admin/users?type=manager', 'icon' => 'users', 'group' => 'Accounts'];
+        $nav[] = ['key' => 'users-admin', 'label' => 'Admins', 'href' => '/admin/users?type=admin', 'icon' => 'users', 'group' => 'Accounts'];
+        $nav[] = ['key' => 'pickup-points', 'label' => 'Pickup/Drop-off Points', 'href' => '/admin/pickup-points', 'icon' => 'map', 'alwaysAllowed' => true, 'group' => 'System'];
+        $nav[] = ['key' => 'sms-templates', 'label' => 'SMS Templates', 'href' => '/admin/sms-templates', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'];
+        $nav[] = ['key' => 'settings', 'label' => 'Settings', 'href' => '/admin/settings', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
+    } elseif (!empty($_SESSION['admin_office_id']) && in_array($_SESSION['admin_account_type'] ?? '', ['manager', 'admin'], true)) {
+        // Not for Frontdesk/Conductor — that office-overview page (office
+        // totals, staff list) isn't something their portal needs to show.
+        $nav[] = ['key' => 'myoffice', 'label' => 'My Office', 'href' => '/admin/offices/' . (int) $_SESSION['admin_office_id'], 'icon' => 'map', 'alwaysAllowed' => true, 'group' => 'Main'];
     }
-    $nav[] = ['key' => 'users', 'label' => 'All Admin Accounts', 'href' => '/admin/users', 'icon' => 'users', 'group' => 'Accounts'];
-    $nav[] = ['key' => 'users-frontdesk', 'label' => 'Frontdesk', 'href' => '/admin/users?type=frontdesk', 'icon' => 'users', 'group' => 'Accounts'];
-    $nav[] = ['key' => 'users-manager', 'label' => 'Managers', 'href' => '/admin/users?type=manager', 'icon' => 'users', 'group' => 'Accounts'];
-    $nav[] = ['key' => 'users-admin', 'label' => 'Admins', 'href' => '/admin/users?type=admin', 'icon' => 'users', 'group' => 'Accounts'];
-    $nav[] = ['key' => 'sms-templates', 'label' => 'SMS Templates', 'href' => '/admin/sms-templates', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'];
-    $nav[] = ['key' => 'settings', 'label' => 'Settings', 'href' => '/admin/settings', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
-} elseif (!empty($_SESSION['admin_office_id'])) {
-    $nav[] = ['key' => 'myoffice', 'label' => 'My Office', 'href' => '/admin/offices/' . (int) $_SESSION['admin_office_id'], 'icon' => 'map', 'alwaysAllowed' => true, 'group' => 'Main'];
 }
 
 $icons = [
@@ -97,7 +116,7 @@ $icons = [
       <div class="avatar"><?= e($initial) ?></div>
       <div class="meta">
         <strong><?= e($adminName) ?></strong>
-        <span><?= $role === 'superadmin' ? 'Superadmin' : 'Administrator' ?></span>
+        <span><?= e($accountTypeLabel) ?></span>
       </div>
     </div>
     <form method="post" action="/admin/logout">

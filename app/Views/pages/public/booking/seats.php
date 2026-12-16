@@ -1,6 +1,9 @@
 <?php
-/** @var array $trip, array $layout, array $booked, string|null $error, array|null $stop */
+/** @var array $trip, array $layout, array $booked, array $reserved, array $locked, string|null $error, array|null $stop, array $fareDestinations */
 $stop = $stop ?? null;
+$locked = $locked ?? [];
+$reserved = $reserved ?? [];
+$fareDestinations = $fareDestinations ?? [];
 $fare = $stop['price'] ?? (float) $trip['price'];
 ?>
 <div class="bk-seatpage">
@@ -22,9 +25,12 @@ $fare = $stop['price'] ?? (float) $trip['price'];
         <?= component('shared/seat-bus', [
             'layout' => $layout,
             'booked' => $booked,
+            'reserved' => $reserved,
+            'locked' => $locked,
             'selected' => [],
             'interactive' => true,
-            'legend' => 'top',
+            'hideStaffSeat' => true,
+            'legend' => 'bottom',
         ]) ?>
       </div>
     </div>
@@ -43,6 +49,17 @@ $fare = $stop['price'] ?? (float) $trip['price'];
       <form method="post" action="/book/<?= (int) $trip['id'] ?>/seats" id="bkSeatForm">
         <?= csrf_field() ?>
         <?php if ($stop): ?><input type="hidden" name="stop_office" value="<?= e($stop['name']) ?>"><?php endif; ?>
+        <div class="bk-field" style="margin-bottom:12px;">
+          <label>Fare destination</label>
+          <select name="fare_destination" id="bkFareDestination">
+            <?php foreach ($fareDestinations as $destination): ?>
+              <?php $value = $destination['type'] === 'direct' ? 'direct' : ($destination['type'] === 'point' ? 'point_' . (int) $destination['id'] : 'office_' . (int) $destination['id']); ?>
+              <option value="<?= e($value) ?>" data-price="<?= (float) $destination['price'] ?>">
+                <?= e($destination['name']) ?> — KES <?= money($destination['price']) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
         <div id="bkSeatInputs"></div>
         <button type="submit" class="btn btn-accent btn-block" id="bkContinueBtn" disabled>Continue</button>
       </form>

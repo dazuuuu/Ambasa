@@ -3,14 +3,8 @@
 $currentPermissions = array_filter(explode(',', (string) ($admin['permissions'] ?? '')));
 $isSuperadmin = $admin['role'] === 'superadmin';
 $canMarkDeparted = in_array('mark_departed', $currentPermissions, true);
-// mark_departed is its own on/off right, not one of the tier permissions —
-// strip it out before working out which tier (frontdesk/manager/admin) the
-// account's remaining permissions match.
-$tierPermissions = array_diff($currentPermissions, ['mark_departed']);
-$currentType = in_array('reports', $tierPermissions, true)
-    ? (in_array('customers', $tierPermissions, true) && count($tierPermissions) >= count($allPermissions) ? 'admin' : 'manager')
-    : 'frontdesk';
-$isFrontdesk = !$isSuperadmin && $currentType === 'frontdesk';
+$currentType = $admin['account_type'] ?? 'frontdesk';
+$isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor'], true);
 ?>
 <div class="admin-card" style="max-width:560px;">
   <div class="admin-card-title">Edit Admin</div>
@@ -37,13 +31,35 @@ $isFrontdesk = !$isSuperadmin && $currentType === 'frontdesk';
       <input type="text" name="name" value="<?= e($admin['name']) ?>" required>
     </div>
     <div class="field" style="margin-bottom:16px;">
-      <label>Email</label>
-      <input type="email" name="email" value="<?= e($admin['email']) ?>" required>
+      <label>Email <span style="font-weight:400;">(optional)</span></label>
+      <input type="email" name="email" value="<?= e($admin['email'] ?? '') ?>">
     </div>
     <?php if (!$isSuperadmin): ?>
     <div class="field" style="margin-bottom:16px;">
+      <label>ID number</label>
+      <input type="text" name="id_number" value="<?= e($admin['id_number'] ?? '') ?>" required>
+    </div>
+    <div class="field" style="margin-bottom:16px;">
+      <?php if (!empty($admin['id_document_path'])): ?>
+        <p style="font-size:0.8rem; color:var(--admin-text-soft); margin:0 0 6px;">An ID picture is already on file.</p>
+      <?php endif; ?>
+      <label>ID picture <span style="font-weight:400;">(leave blank to keep current)</span></label>
+      <input type="file" name="id_document" accept=".jpg,.jpeg,.png,.webp,.pdf">
+    </div>
+    <div class="field" style="margin-bottom:16px;">
+      <?php if (!empty($admin['passport_path'])): ?>
+        <p style="font-size:0.8rem; color:var(--admin-text-soft); margin:0 0 6px;">A passport scan is already on file.</p>
+      <?php endif; ?>
+      <label>Passport <span style="font-weight:400;">(optional — leave blank to keep current)</span></label>
+      <input type="file" name="passport" accept=".jpg,.jpeg,.png,.webp,.pdf">
+    </div>
+    <div class="field" style="margin-bottom:16px;">
       <label>Phone <span style="font-weight:400;">(required — temporary credential and reset code are both texted here)</span></label>
       <input type="tel" name="phone" value="<?= e($admin['phone'] ?? '') ?>" placeholder="07XXXXXXXX" required>
+    </div>
+    <div class="field" style="margin-bottom:16px;">
+      <label>Secondary phone <span style="font-weight:400;">(optional)</span></label>
+      <input type="tel" name="phone_secondary" value="<?= e($admin['phone_secondary'] ?? '') ?>" placeholder="07XXXXXXXX">
     </div>
     <label style="display:flex; align-items:center; gap:8px; font-weight:400; text-transform:none; font-size:0.85rem; color:var(--admin-text); margin-bottom:16px;">
       <input type="checkbox" name="resend_pin" value="1">
@@ -69,12 +85,20 @@ $isFrontdesk = !$isSuperadmin && $currentType === 'frontdesk';
             <span><strong>Frontdesk</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Office desk only — bookings and parcels.</span></span>
           </label>
           <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+            <input type="radio" name="account_type" value="conductor" <?= $currentType === 'conductor' ? 'checked' : '' ?> style="margin-top:3px;">
+            <span><strong>Conductor</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Only today's assigned trip manifest.</span></span>
+          </label>
+          <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
             <input type="radio" name="account_type" value="manager" <?= $currentType === 'manager' ? 'checked' : '' ?> style="margin-top:3px;">
             <span><strong>Manager</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Plus Dashboard, Analytics, Reports, Customers, and messaging staff.</span></span>
           </label>
           <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
             <input type="radio" name="account_type" value="admin" <?= $currentType === 'admin' ? 'checked' : '' ?> style="margin-top:3px;">
             <span><strong>Admin</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Everything Manager has, plus every other permission key. Signs in at /admin, same as Manager.</span></span>
+          </label>
+          <label style="display:flex; align-items:flex-start; gap:10px; font-weight:400; text-transform:none; font-size:0.86rem; color:var(--admin-text); border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;" onclick="return confirm('Promote this account to Superadmin? This grants full system control, including managing offices, staff, buses, routes, other admin accounts and system settings. This cannot be undone from this page.');">
+            <input type="radio" name="account_type" value="superadmin" <?= $currentType === 'superadmin' ? 'checked' : '' ?> style="margin-top:3px;">
+            <span><strong>Superadmin</strong><br><span style="color:var(--admin-text-soft); font-size:0.8rem;">Full rights — identical to your own account. Grant this only to someone you fully trust.</span></span>
           </label>
         </div>
       </div>

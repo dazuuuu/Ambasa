@@ -4,7 +4,13 @@ $isEdit = $bus !== null;
 $staffName = fn (array $s) => trim($s['first_name'] . ' ' . ($s['last_name'] ?? ''));
 $selectedDriver = (int) ($old['driver_staff_id'] ?? $bus['driver_staff_id'] ?? 0);
 $selectedCrew = (int) ($old['crew_staff_id'] ?? $bus['crew_staff_id'] ?? 0);
-$existingLayout = $isEdit && $bus['seat_layout'] ? json_decode($bus['seat_layout'], true) : null;
+// With no custom layout saved, the bus still uses the real auto-generated
+// default (STF seat, paired A/B rows, 5-across back bench) for booking — so
+// pre-fill the builder with that exact layout instead of an unrelated seed,
+// otherwise this page looked empty/wrong next to what's actually booked.
+$existingLayout = $isEdit && $bus['seat_layout']
+    ? json_decode($bus['seat_layout'], true)
+    : ($isEdit ? \App\Support\BusLayout::generateDefault((int) $bus['total_seats']) : null);
 ?>
 <div class="admin-card">
   <div class="admin-card-title"><?= $isEdit ? 'Edit Bus' : 'Add Bus' ?></div>

@@ -1,11 +1,24 @@
 <?php
-/** @var array $trip, array $passengers, array $layout, array $seatLabels, array $booked, array $reserved, bool $mpesaEnabled, array $stopOffices */
+/** @var array $trip, array $passengers, array $layout, array $seatLabels, array $booked, array $reserved, array $locked, string|null $lockedComment, bool $mpesaEnabled, array $stopOffices, array $pickupPoints, array $dropoffPoints, array $pickupPointFares, bool $isOwnOfficeTrip, string|null $myOfficeName, string|null $myOfficeLocation */
 $reserved = $reserved ?? [];
+$locked = $locked ?? [];
+$pickupPoints = $pickupPoints ?? [];
+$dropoffPoints = $dropoffPoints ?? [];
+$pickupPointFares = $pickupPointFares ?? [];
+$dropoffFareMap = [];
+foreach ($pickupPointFares as $f) {
+    $dropoffFareMap[$f['name']] = (float) $f['price'];
+}
+$isOwnOfficeTrip = $isOwnOfficeTrip ?? false;
+$myOfficeName = $myOfficeName ?? null;
 $allSeatNumbers = array_column($layout['seats'], 'number');
-$freeSeats = array_diff($allSeatNumbers, $booked, $reserved);
+$freeSeats = array_diff($allSeatNumbers, $booked, $reserved, $locked);
 $stopOffices = $stopOffices ?? [];
 $canMarkDeparted = ($_SESSION['admin_role'] ?? null) === 'superadmin'
     || in_array('mark_departed', $_SESSION['admin_permissions'] ?? [], true);
+// Ending a trip (check-out at departure, check-in on return) is Admin/Superadmin
+// only — not Manager, Frontdesk or Conductor, even with mark_departed ticked.
+$canEndTrip = in_array($_SESSION['admin_account_type'] ?? '', ['admin', 'superadmin'], true);
 ?>
 <div class="admin-card" style="margin-bottom:20px;">
   <div style="display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:10px;">
@@ -26,16 +39,16 @@ $canMarkDeparted = ($_SESSION['admin_role'] ?? null) === 'superadmin'
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <a href="/admin/bookings/trip/<?= (int) $trip['id'] ?>/manifest.xlsx" class="admin-btn" style="padding:8px 14px; text-decoration:none;">Travel Manifest (Excel)</a>
       <a href="/admin/bookings/trip/<?= (int) $trip['id'] ?>/parcel-manifest.xlsx" class="admin-logout" style="width:auto; padding:8px 14px; text-decoration:none;">Parcel Manifest (Excel)</a>
-      <?php if ($trip['status'] === 'scheduled' && $canMarkDeparted): ?>
-        <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/departed" onsubmit="return confirm('Mark this bus departed <?= e($trip['origin']) ?> now? Every stop and the final office will be notified.');">
+      <?php if ($trip['status'] === 'scheduled' && $canEndTrip): ?>
+        <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/departed" onsubmit="return confirm('Check out this bus from <?= e($trip['origin']) ?> now? Every stop and the final office will be notified.');">
           <?= csrf_field() ?>
-          <button type="submit" class="admin-logout" style="width:auto; padding:8px 14px; color:#2563eb; border-color:#2563eb;">Mark Bus Departed</button>
+          <button type="submit" class="admin-logout" style="width:auto; padding:8px 14px; color:#2563eb; border-color:#2563eb;">Check Out (Departed)</button>
         </form>
       <?php endif; ?>
-      <?php if ($trip['status'] !== 'arrived'): ?>
-        <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/arrived" onsubmit="return confirm('Mark this bus arrived and notify every parcel it carried — sender told it arrived safely, recipient told to come collect it?');">
+      <?php if ($trip['status'] !== 'arrived' && $canEndTrip): ?>
+        <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/arrived" onsubmit="return confirm('Check in this bus and end the trip — notify every parcel it carried, sender told it arrived safely, recipient told to come collect it?');">
           <?= csrf_field() ?>
-          <button type="submit" class="admin-logout" style="width:auto; padding:8px 14px; color:var(--admin-green); border-color:var(--admin-green);">Mark Bus Arrived</button>
+          <button type="submit" class="admin-logout" style="width:auto; padding:8px 14px; color:var(--admin-green); border-color:var(--admin-green);">Check In (Arrived) — End Trip</button>
         </form>
       <?php endif; ?>
     </div>
@@ -46,12 +59,66 @@ $canMarkDeparted = ($_SESSION['admin_role'] ?? null) === 'superadmin'
         'layout' => $layout,
         'booked' => $booked,
         'reserved' => $reserved,
+        'locked' => $locked,
         'selected' => [],
         'interactive' => false,
-        'legend' => 'top',
+        'legend' => 'bottom',
     ]) ?>
   </div>
+  <?php if ($locked && $lockedComment): ?>
+    <p style="margin:10px 0 0; font-size:0.84rem; color:var(--admin-pink);"><strong>Locked seats note:</strong> <?= e($lockedComment) ?></p>
+  <?php endif; ?>
 </div>
+
+<div class="admin-card" style="margin-bottom:20px;">
+  <div class="admin-card-title">Lock Seats</div>
+  <h3 style="font-size:1rem; margin:4px 0 14px; text-transform:none;">Block open seats from sale on this trip (mechanical fault, VIP hold, etc.) — untick a seat to unlock it again.</h3>
+
+  <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/lock-seats" id="lockSeatForm">
+    <?= csrf_field() ?>
+    <div id="lockSeatInputs"></div>
+    <div style="overflow-x:auto;" id="lockSeatPicker">
+      <?= component('shared/seat-bus', [
+          'layout' => $layout,
+          'booked' => $booked,
+          'reserved' => $reserved,
+          'selected' => $locked,
+          'interactive' => true,
+          'legend' => 'bottom',
+      ]) ?>
+    </div>
+    <div class="field" style="margin:14px 0;">
+      <label>Seat lock comment</label>
+      <input type="text" name="comment" value="<?= e($lockedComment ?? '') ?>" placeholder="e.g. Seat 5A — broken reclining mechanism">
+    </div>
+    <button type="submit" class="admin-logout" style="width:auto; padding:10px 16px; color:var(--admin-pink); border-color:var(--admin-pink);">Save Locked Seats</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  const seats = document.querySelectorAll('#lockSeatPicker .js-seatbus-seat:not([disabled])');
+  const inputsBox = document.getElementById('lockSeatInputs');
+  function render() {
+    inputsBox.innerHTML = '';
+    document.querySelectorAll('#lockSeatPicker .seatbus-selected').forEach((btn) => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'seat_number[]';
+      input.value = btn.dataset.seat;
+      inputsBox.appendChild(input);
+    });
+  }
+  seats.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      btn.classList.toggle('seatbus-selected');
+      btn.classList.toggle('seatbus-open');
+      render();
+    });
+  });
+  render();
+})();
+</script>
 
 <?php if ($stopOffices): ?>
 <div class="admin-card" style="margin-bottom:20px;">
@@ -211,6 +278,10 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
                 <?= csrf_field() ?>
                 <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px;">Notify</button>
               </form>
+              <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/reset" style="display:inline;" onsubmit="return confirm('Reset this booking? The seat frees up again for someone else, but the record stays on file — this does not remove the passenger.');">
+                <?= csrf_field() ?>
+                <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px; color:var(--admin-orange); border-color:var(--admin-orange);">Reset Booking</button>
+              </form>
               <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/delete" style="display:inline;" onsubmit="return confirm('Remove this passenger?');">
                 <?= csrf_field() ?>
                 <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px; color:var(--admin-pink); border-color:var(--admin-pink);">Remove</button>
@@ -243,9 +314,10 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
             'layout' => $layout,
             'booked' => $booked,
             'reserved' => $reserved,
+            'locked' => $locked,
             'selected' => [],
             'interactive' => true,
-            'legend' => 'top',
+            'legend' => 'bottom',
         ]) ?>
       </div>
       <p id="walkinSeatSummary" style="margin:8px 0 0; font-size:0.84rem; color:var(--admin-text-soft);">No seats selected yet.</p>
@@ -254,13 +326,49 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
     <div id="walkinPassengerFields"></div>
     <p id="walkinPassengerHint" style="margin:0 0 16px; font-size:0.84rem; color:var(--admin-text-soft);">Select a seat above to add their passenger details.</p>
 
+    <div class="admin-row admin-row-2b" style="margin-bottom:16px;">
+      <div class="field" style="margin:0;">
+        <label>Pickup point
+          <span style="font-weight:400;">
+              <?= $myOfficeLocation ? '(defaults to this office location — change it if needed)' : '(pick wherever the customer boards)' ?>
+          </span>
+        </label>
+        <?php $pickupDefault = $myOfficeLocation ?: $myOfficeName ?: $trip['origin']; ?>
+        <select name="pickup_point" id="walkinPickupPoint">
+          <option value="">Select pickup point</option>
+          <?php
+            $pickupOptions = array_values(array_unique(array_merge(
+              [$pickupDefault],
+              $pickupPoints
+            )));
+          ?>
+          <?php foreach ($pickupOptions as $point): ?>
+            <option value="<?= e($point) ?>" <?= $point === $pickupDefault ? 'selected' : '' ?>><?= e($point) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Drop-off point <span style="font-weight:400;">(within <?= e($trip['destination']) ?>, optional)</span></label>
+        <select name="dropoff_point" id="walkinDropoffPoint">
+          <option value="">Select drop-off point</option>
+          <?php foreach (array_values(array_unique($dropoffPoints)) as $point): ?>
+            <option value="<?= e($point) ?>"><?= e($point) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <p id="walkinDropoffFareHint" style="margin:6px 0 0; font-size:0.82rem; color:var(--admin-green, #2a6);"></p>
+      </div>
+    </div>
+
     <div class="admin-row admin-row-2b">
       <div class="field">
-        <label>Drop-off <span style="font-weight:400;">(each stop has its own fare)</span></label>
+        <label>Fare destination <span style="font-weight:400;">(route stop determines the fare)</span></label>
         <select name="drop_off_office_id" id="walkinDropoff">
           <option value="" data-price="<?= (float) $trip['price'] ?>">Direct to <?= e($trip['destination']) ?> (final destination) — KES <?= money($trip['price']) ?></option>
           <?php foreach ($stopOffices as $stop): ?>
             <option value="<?= (int) $stop['id'] ?>" data-price="<?= (float) $stop['price'] ?>"><?= e($stop['name']) ?> (stop along the way) — KES <?= money($stop['price']) ?></option>
+          <?php endforeach; ?>
+          <?php foreach ($pickupPointFares as $point): ?>
+            <option value="point_<?= (int) $point['id'] ?>" data-price="<?= (float) $point['price'] ?>"><?= e($point['name']) ?> (pickup/drop-off point) — KES <?= money($point['price']) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
@@ -476,5 +584,22 @@ document.getElementById('walkinPayBtn').addEventListener('click', function () {
   document.getElementById('paxEditCancel').addEventListener('click', () => {
     backdrop.style.display = 'none';
   });
+})();
+</script>
+
+<script>
+(function () {
+  const fares = <?= json_encode($dropoffFareMap, JSON_THROW_ON_ERROR) ?>;
+  const select = document.getElementById('walkinDropoffPoint');
+  const hint = document.getElementById('walkinDropoffFareHint');
+  if (!select || !hint) return;
+
+  function updateHint() {
+    const price = fares[select.value];
+    hint.textContent = (select.value && price) ? ('Fare to ' + select.value + ': KES ' + price.toLocaleString() + ' per seat') : '';
+  }
+
+  select.addEventListener('change', updateHint);
+  updateHint();
 })();
 </script>

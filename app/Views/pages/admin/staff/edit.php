@@ -16,6 +16,34 @@ foreach ($professions as $p) {
     </div>
   <?php endif; ?>
 
+  <?php if (($_GET['converted'] ?? '') === '1'): ?>
+    <div style="background:#eefbf1; border:1px solid #bfe8cc; padding:10px 14px; border-radius:8px; margin-bottom:16px; font-size:0.86rem;">
+      Login account created and the PIN was texted to their phone.
+    </div>
+  <?php elseif (($_GET['error'] ?? '') === 'already_converted'): ?>
+    <div class="admin-auth-error" style="margin-bottom:16px;">This person already has a login account.</div>
+  <?php endif; ?>
+
+  <?php if (!empty($person['admin_user_id'])): ?>
+    <div class="admin-card" style="margin-bottom:18px; background:var(--admin-bg-muted);">
+      Has a login account — <a href="/admin/users">view in All Admin Accounts</a>.
+    </div>
+  <?php else: ?>
+    <div class="admin-card" style="margin-bottom:18px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <span style="font-size:0.84rem; color:var(--admin-text-soft);">No login yet — give this person a portal account using the details already on file:</span>
+      <form method="post" action="/admin/staff/<?= (int) $person['id'] ?>/convert" style="display:inline;">
+        <?= csrf_field() ?>
+        <input type="hidden" name="account_type" value="frontdesk">
+        <button type="submit" class="admin-btn" style="padding:6px 12px;">Convert to Frontdesk</button>
+      </form>
+      <form method="post" action="/admin/staff/<?= (int) $person['id'] ?>/convert" style="display:inline;">
+        <?= csrf_field() ?>
+        <input type="hidden" name="account_type" value="conductor">
+        <button type="submit" class="admin-logout" style="width:auto; padding:6px 12px;">Convert to Conductor</button>
+      </form>
+    </div>
+  <?php endif; ?>
+
   <form method="post" action="/admin/staff/<?= (int) $person['id'] ?>" enctype="multipart/form-data" id="staffEditForm">
     <?= csrf_field() ?>
 

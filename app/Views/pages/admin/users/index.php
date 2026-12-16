@@ -6,11 +6,17 @@
  */
 $tierMeta = [
     'frontdesk' => ['label' => 'Frontdesk', 'desc' => 'Office desk — bookings &amp; parcels. Signs in with a PIN texted to their phone.', 'color' => 'var(--admin-blue)'],
+    'conductor' => ['label' => 'Conductors', 'desc' => "Sees only today's assigned trip manifest. Signs in with a PIN texted to their phone.", 'color' => 'var(--admin-purple, #8b5cf6)'],
     'manager' => ['label' => 'Managers', 'desc' => 'Plus Dashboard, Analytics, Reports, Customers &amp; messaging staff.', 'color' => 'var(--admin-orange)'],
     'admin' => ['label' => 'Admins', 'desc' => 'Every permission key. Signs in at the same page as Managers.', 'color' => 'var(--admin-green)'],
     'superadmin' => ['label' => 'Superadmin', 'desc' => 'Full system control, own sign-in page.', 'color' => 'var(--admin-pink)'],
 ];
 ?>
+<?php if (($_GET['credential_sent'] ?? '') === '1'): ?>
+  <div class="admin-card" style="margin-bottom:16px; border-color:var(--admin-green); color:var(--admin-green);">A new temporary login credential was texted to that account's phone.</div>
+<?php elseif (($_GET['credential_error'] ?? '') === '1'): ?>
+  <div class="admin-card" style="margin-bottom:16px; border-color:var(--admin-red, #d33); color:var(--admin-red, #d33);">Couldn't send — that account has no phone number on file. Add one on the Edit page first.</div>
+<?php endif; ?>
 <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; flex-wrap:wrap; gap:10px;">
   <div class="admin-card-title" style="margin:0;"><?= $type ? e($tierMeta[$type]['label']) : 'Admin Accounts' ?></div>
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -66,7 +72,7 @@ foreach ($tiersToShow as $key => $admins):
         <?php foreach ($admins as $admin): ?>
           <tr style="font-size:0.85rem;">
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= e($admin['name']) ?></td>
-            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);"><?= e($admin['email']) ?></td>
+            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);"><?= e($admin['email'] ?? '—') ?></td>
             <?php if ($key === 'frontdesk'): ?>
               <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);"><?= e($admin['phone'] ?? '—') ?></td>
             <?php endif; ?>
@@ -77,8 +83,18 @@ foreach ($tiersToShow as $key => $admins):
               <span style="color:<?= ($admin['status'] ?? 'active') === 'suspended' ? 'var(--admin-red, #d33)' : 'var(--admin-green)' ?>; font-weight:600;"><?= e(ucfirst($admin['status'] ?? 'active')) ?></span>
             </td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-align:right; white-space:nowrap;">
+              <a href="/admin/users/<?= (int) $admin['id'] ?>/edit">Edit</a>
+              &middot;
               <?php if ($admin['role'] !== 'superadmin' && (int) $admin['id'] !== (int) $currentAdminId): ?>
-                <a href="/admin/users/<?= (int) $admin['id'] ?>/edit">Edit</a>
+                <a href="/admin/users/<?= (int) $admin['id'] ?>/preview">Preview Dashboard</a>
+                &middot;
+              <?php endif; ?>
+              <form method="post" action="/admin/users/<?= (int) $admin['id'] ?>/message-credentials" style="display:inline;" onsubmit="return confirm('Text a brand new temporary login credential to this account\'s phone? Their current PIN/password will stop working.');">
+                <?= csrf_field() ?>
+                <input type="hidden" name="type" value="<?= e($type ?? '') ?>">
+                <button type="submit" style="background:none; border:none; padding:0; color:inherit; text-decoration:underline; cursor:pointer; font-size:inherit;">Message login</button>
+              </form>
+              <?php if ($admin['role'] !== 'superadmin' && (int) $admin['id'] !== (int) $currentAdminId): ?>
                 &middot;
                 <form method="post" action="/admin/users/<?= (int) $admin['id'] ?>/suspend" style="display:inline;">
                   <?= csrf_field() ?>
@@ -89,8 +105,6 @@ foreach ($tiersToShow as $key => $admins):
                   <?= csrf_field() ?>
                   <button type="submit" style="background:none; border:none; padding:0; color:var(--admin-red, #d33); text-decoration:underline; cursor:pointer; font-size:inherit;">Remove</button>
                 </form>
-              <?php else: ?>
-                <a href="/admin/users/<?= (int) $admin['id'] ?>/edit">Edit</a>
               <?php endif; ?>
             </td>
           </tr>

@@ -41,29 +41,53 @@ class BusLayout
     }
 
     /**
-     * Vertical default (matches the standard coach layout): 2 seats, aisle, 2
-     * seats per row, running from the front of the bus to the back. No seat
-     * is VIP by default — every seat is the same price until the admin marks
-     * some as VIP in the seat labeller.
+     * Vertical default (matches the reference coach layout): a single front
+     * "STF" (staff/driver) seat, then 2 seats, aisle, 2 seats per row running
+     * to the back — each row's left pair shares one number (1A/1B), the
+     * right pair the next number (2A/2B), and so on — followed by a back
+     * bench spanning the full width (no aisle gap, plain numbers, no
+     * letters) for whatever seats are left over once full rows are filled.
+     * No seat is VIP by default — every seat is the same price until the
+     * admin marks some as VIP in the labeller.
      */
     public static function generateDefault(int $totalSeats): array
     {
         $seats = [];
-        $seatNum = 0;
-        $row = 0;
+        $seats[] = ['number' => 0, 'label' => 'STF', 'row' => 0, 'col' => 0, 'vip' => false, 'staff' => true];
 
-        while ($seatNum < $totalSeats) {
-            $colLetter = 0;
+        // Prefer a 5-across back bench (the common 49/53/57-seater shape)
+        // when the seat count divides evenly that way; otherwise fall back
+        // to whatever's left over after filling as many full rows as possible.
+        if ($totalSeats >= 5 && ($totalSeats - 5) % 4 === 0) {
+            $backRowSize = 5;
+        } else {
+            $backRowSize = $totalSeats % 4;
+        }
+
+        $seatNum = 0;
+        $row = 1;
+        $labelCounter = 0;
+        $fullRowSeats = $totalSeats - $backRowSize;
+
+        while ($seatNum < $fullRowSeats) {
+            $leftPair = $labelCounter + 1;
+            $rightPair = $labelCounter + 2;
+            $labelCounter += 2;
+
             foreach ([0, 1, 3, 4] as $col) {
-                if ($seatNum >= $totalSeats) {
-                    break;
-                }
                 $seatNum++;
-                $colLetter++;
-                // Row number + column letter (1A, 1B, 1C, 1D, 2A, 2B...) — the
-                // standard coach seat-numbering format.
-                $label = ($row + 1) . chr(64 + $colLetter);
-                $seats[] = ['number' => $seatNum, 'label' => $label, 'row' => $row, 'col' => $col, 'vip' => false];
+                $pairNumber = $col < 2 ? $leftPair : $rightPair;
+                $letter = in_array($col, [0, 3], true) ? 'A' : 'B';
+                $seats[] = ['number' => $seatNum, 'label' => $pairNumber . $letter, 'row' => $row, 'col' => $col, 'vip' => false];
+            }
+            $row++;
+        }
+
+        if ($backRowSize > 0) {
+            foreach (range(0, $backRowSize - 1) as $col) {
+                $seatNum++;
+                $labelCounter++;
+                $seats[] = ['number' => $seatNum, 'label' => (string) $labelCounter, 'row' => $row, 'col' => $col, 'vip' => false];
             }
             $row++;
         }

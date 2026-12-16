@@ -1,5 +1,6 @@
 <?php
-/** @var array $buses, array $errors, array $old */
+/** @var array $buses, array $routes, array $errors, array $old */
+$routes = $routes ?? [];
 ?>
 <div class="admin-card" style="max-width:520px;">
   <div class="admin-card-title">Schedule a Trip</div>
@@ -23,10 +24,19 @@
 
     <div class="field" style="margin-bottom:16px;">
       <label>Route</label>
-      <select name="route" required>
-        <option value="nairobi-moyale">Nairobi &rarr; Moyale</option>
-        <option value="moyale-nairobi">Moyale &rarr; Nairobi</option>
+      <select name="route_id" required>
+        <option value="">Select a configured route</option>
+        <?php foreach ($routes as $route): ?>
+          <option value="<?= (int) $route['id'] ?>" <?= (int) old($old, 'route_id') === (int) $route['id'] ? 'selected' : '' ?>>
+            <?= e($route['origin']) ?> &rarr; <?= e($route['destination']) ?> (KES <?= money($route['price']) ?>)
+          </option>
+        <?php endforeach; ?>
       </select>
+      <?php if (empty($routes)): ?>
+        <p style="color:var(--admin-pink, #d33); font-size:0.78rem; margin:6px 0 0;">
+          No active routes yet. Add the route and stops on the <a href="/admin/routes">Routes page</a> first.
+        </p>
+      <?php endif; ?>
     </div>
 
     <div class="field" style="margin-bottom:16px;">
@@ -37,11 +47,6 @@
     <div class="field" style="margin-bottom:16px;">
       <label>Departure time</label>
       <input type="time" name="departure_time" value="<?= old($old, 'departure_time') ?>" required>
-    </div>
-
-    <div class="field" style="margin-bottom:22px;">
-      <label>Fare (KES)</label>
-      <input type="number" name="price" min="1" value="<?= old($old, 'price') ?>" required>
     </div>
 
     <div style="display:flex; gap:10px;">

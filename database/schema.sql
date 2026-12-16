@@ -9,8 +9,10 @@
 CREATE TABLE IF NOT EXISTS admin_users (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    email VARCHAR(150) NOT NULL UNIQUE,
+    -- Optional — sign-in and every credential reset go by SMS to `phone` now.
+    email VARCHAR(150) NULL UNIQUE,
     phone VARCHAR(20) NULL,
+    phone_secondary VARCHAR(20) NULL,
     password_hash VARCHAR(255) NOT NULL,
     -- Only set for Frontdesk accounts, who sign in with a PIN (texted to `phone`) at /staff/login
     -- instead of a password. Managers and Admins keep using password_hash via /admin.
@@ -21,13 +23,23 @@ CREATE TABLE IF NOT EXISTS admin_users (
     otp_expires_at DATETIME NULL,
     must_change_password TINYINT(1) NOT NULL DEFAULT 0,
     role ENUM('superadmin', 'admin') NOT NULL DEFAULT 'admin',
+    -- Explicit tier/type, since Manager and Admin share the same permission
+    -- set and Conductor (PIN login, like Frontdesk) would otherwise be
+    -- indistinguishable from Frontdesk by permissions alone.
+    account_type ENUM('frontdesk', 'manager', 'admin', 'superadmin', 'conductor') NULL,
     office_id INT NULL,
     id_number VARCHAR(30) NULL,
+    -- Photo of their ID card, taken/uploaded at account creation.
+    id_document_path VARCHAR(255) NULL,
+    -- Optional — can be left blank and uploaded later by the staff member themselves.
+    passport_path VARCHAR(255) NULL,
     photo_path VARCHAR(255) NULL,
     status ENUM('active', 'suspended') NOT NULL DEFAULT 'active',
     -- Comma-separated feature keys for a limited 'admin' account, e.g. "dashboard,routes,bookings".
     -- Ignored for 'superadmin', which always has every feature plus user management.
     permissions VARCHAR(255) NULL,
+    printer_paper_size ENUM('thermal80', 'a4') NOT NULL DEFAULT 'thermal80',
+    printer_auto_print TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -54,6 +66,9 @@ CREATE TABLE IF NOT EXISTS staff_members (
     license_document_path VARCHAR(255) NULL,
     photo_path VARCHAR(255) NULL,
     status ENUM('active', 'suspended') NOT NULL DEFAULT 'active',
+    -- Set once this staff record is "converted" into a real admin_users login
+    -- (Frontdesk or Conductor), so it isn't converted twice.
+    admin_user_id INT UNSIGNED NULL,
     years_experience SMALLINT UNSIGNED NULL,
     email VARCHAR(150) NULL,
     office_id INT NULL,
@@ -117,6 +132,11 @@ CREATE TABLE IF NOT EXISTS trips (
     -- Actual departure moment, ticked by Manager/Frontdesk at the origin office — distinct
     -- from departure_time, which is only the route's scheduled time-of-day.
     actual_departure_at DATETIME NULL,
+    -- Comma-separated seat numbers office staff have blocked from sale on this
+    -- trip (mechanical fault, VIP hold, etc.), with one shared comment shown
+    -- to staff explaining why.
+    locked_seats VARCHAR(500) NULL,
+    locked_seats_comment VARCHAR(255) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (bus_id) REFERENCES buses(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -158,13 +178,18 @@ CREATE TABLE IF NOT EXISTS routes (
 CREATE TABLE IF NOT EXISTS route_stops (
     id INT AUTO_INCREMENT PRIMARY KEY,
     route_id INT NOT NULL,
-    office_id INT NOT NULL,
+    -- A stop is either a real office OR a named pickup/drop-off point
+    -- (a street/stage from pickup_points) — exactly one of these two is set.
+    office_id INT NULL,
+    pickup_point_id INT UNSIGNED NULL,
+    stop_name VARCHAR(150) NULL,
     stop_order INT UNSIGNED NOT NULL,
     price DECIMAL(8,2) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uniq_route_stop_order (route_id, stop_order),
     FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE CASCADE,
-    FOREIGN KEY (office_id) REFERENCES offices(id)
+    FOREIGN KEY (office_id) REFERENCES offices(id),
+    FOREIGN KEY (pickup_point_id) REFERENCES pickup_points(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- A route's rotating fleet: an ordered list of buses that take turns
@@ -199,6 +224,10 @@ CREATE TABLE IF NOT EXISTS trip_passengers (
     parcel_count TINYINT UNSIGNED NULL,
     parcel_price DECIMAL(8,2) NULL,
     channel ENUM('online', 'office') NOT NULL DEFAULT 'online',
+    created_by INT NULL,
+    reprint_count INT NOT NULL DEFAULT 0,
+    last_reprinted_at TIMESTAMP NULL,
+    last_reprinted_by INT NULL,
     payment_method ENUM('mpesa', 'cash', 'manual', 'pending') NOT NULL DEFAULT 'pending',
     payment_status ENUM('pending', 'paid', 'failed') NOT NULL DEFAULT 'pending',
     amount DECIMAL(8,2) NOT NULL,
@@ -211,6 +240,13 @@ CREATE TABLE IF NOT EXISTS trip_passengers (
     payment_reference VARCHAR(60) NULL,
     receipt_number VARCHAR(30) NOT NULL UNIQUE,
     group_token VARCHAR(40) NULL,
+    -- Shown on the ticket SMS for the customer to quote when inquiring/tracking.
+    pnr VARCHAR(20) NULL,
+    -- Chosen at booking — where within the origin area they want picked up
+    -- (from pickup_points, or freely typed for a flexible cross-office booking).
+    pickup_point VARCHAR(100) NULL,
+    -- Same idea at the destination end.
+    dropoff_point VARCHAR(100) NULL,
     boarded TINYINT(1) NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uniq_trip_seat (trip_id, seat_number),
@@ -263,6 +299,9 @@ CREATE TABLE IF NOT EXISTS parcels (
     status ENUM('in_transit', 'arrived', 'picked_up', 'lost', 'refunded') NOT NULL DEFAULT 'in_transit',
     investigation_notes TEXT NULL,
     recorded_by INT NULL,
+    reprint_count INT NOT NULL DEFAULT 0,
+    last_reprinted_at TIMESTAMP NULL,
+    last_reprinted_by INT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     picked_up_at TIMESTAMP NULL,
     FOREIGN KEY (origin_office_id) REFERENCES offices(id),
@@ -318,4 +357,67 @@ CREATE TABLE IF NOT EXISTS complaints (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     resolved_at TIMESTAMP NULL,
     FOREIGN KEY (office_id) REFERENCES offices(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Internal admin-to-admin notifications (office staff <-> their manager/admin,
+-- and manager <-> manager), shown in an inbox page and popped up live via polling.
+CREATE TABLE IF NOT EXISTS admin_notifications (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    sender_id INT UNSIGNED NOT NULL,
+    recipient_id INT UNSIGNED NULL,
+    recipient_office_id INT NULL,
+    recipient_scope ENUM('user', 'office_staff', 'managers') NOT NULL DEFAULT 'user',
+    message VARCHAR(500) NOT NULL,
+    delivered_to TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (sender_id) REFERENCES admin_users(id),
+    FOREIGN KEY (recipient_id) REFERENCES admin_users(id),
+    FOREIGN KEY (recipient_office_id) REFERENCES offices(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS admin_notification_reads (
+    notification_id INT UNSIGNED NOT NULL,
+    admin_id INT UNSIGNED NOT NULL,
+    read_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (notification_id, admin_id),
+    FOREIGN KEY (notification_id) REFERENCES admin_notifications(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS frontdesk_sales_confirmations (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    staff_id INT UNSIGNED NOT NULL,
+    office_id INT NULL,
+    sale_date DATE NOT NULL,
+    ticket_sales DECIMAL(12,2) NOT NULL DEFAULT 0,
+    parcel_sales DECIMAL(12,2) NOT NULL DEFAULT 0,
+    grand_total DECIMAL(12,2) NOT NULL DEFAULT 0,
+    confirmed_at DATETIME NULL,
+    collected_by INT UNSIGNED NULL,
+    collected_at DATETIME NULL,
+    status ENUM('pending_collection', 'collected') NOT NULL DEFAULT 'pending_collection',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_frontdesk_sale_day (staff_id, sale_date),
+    FOREIGN KEY (staff_id) REFERENCES admin_users(id),
+    FOREIGN KEY (office_id) REFERENCES offices(id),
+    FOREIGN KEY (collected_by) REFERENCES admin_users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Named boarding/drop-off stops within a town (not offices) — the pickup and
+-- drop-off choice offered on both the public booking form and the office
+-- walk-in form.
+CREATE TABLE IF NOT EXISTS pickup_points (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    town VARCHAR(100) NOT NULL,
+    -- NULL = general-purpose, offered on every route through this town, same
+    -- fare everywhere. Set = this point only applies to (and is priced for)
+    -- that one route — the same name can exist twice, once per direction,
+    -- each with its own fare.
+    route_id INT NULL,
+    stop_type ENUM('major', 'dropoff') NOT NULL DEFAULT 'dropoff',
+    name VARCHAR(150) NOT NULL,
+    price DECIMAL(8,2) NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX (town),
+    FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

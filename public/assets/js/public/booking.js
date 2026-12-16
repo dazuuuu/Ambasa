@@ -4,7 +4,15 @@
   const totalEl = document.getElementById('bkSelectedTotal');
   const inputsBox = document.getElementById('bkSeatInputs');
   const continueBtn = document.getElementById('bkContinueBtn');
-  const fare = window.BK_FARE || 0;
+  const fareDestination = document.getElementById('bkFareDestination');
+  let fare = window.BK_FARE || 0;
+  if (fareDestination) {
+    fareDestination.addEventListener('change', function () {
+      const option = fareDestination.options[fareDestination.selectedIndex];
+      fare = option ? parseFloat(option.getAttribute('data-price')) || 0 : window.BK_FARE || 0;
+      render();
+    });
+  }
   const selected = new Set();
 
   if (!seats.length) return;

@@ -27,6 +27,13 @@ $statusLabels = [
   <div class="admin-auth-error" style="margin-bottom:16px;">That ID number doesn't match the recipient on record — verify and try again.</div>
 <?php endif; ?>
 
+<?php if (!empty($_GET['receipt'])): ?>
+  <div class="admin-card" style="margin-bottom:16px; background:#eefbf1; border-color:#bfe8cc; display:flex; align-items:center; justify-content:space-between; gap:12px;">
+    <span>Parcel booked. Print the receipt for the customer.</span>
+    <a href="/admin/receipt/parcel/<?= (int) $_GET['receipt'] ?>?stage=send" target="_blank" class="admin-btn" style="text-decoration:none;">Print Receipt</a>
+  </div>
+<?php endif; ?>
+
 <div class="admin-card">
   <?php if (empty($parcels)): ?>
     <p style="color:var(--admin-text-soft); font-size:0.88rem;">No parcels here.</p>
@@ -50,6 +57,7 @@ $statusLabels = [
             <td><?= $p['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?></td>
             <td><span style="color:<?= $statusColors[$p['status']] ?>; font-weight:700;"><?= e($statusLabels[$p['status']]) ?></span></td>
             <td style="white-space:nowrap;">
+              <a href="/admin/receipt/parcel/<?= (int) $p['id'] ?>?reprint=1" target="_blank" class="admin-logout" style="width:auto; padding:5px 10px; text-decoration:none;">Print</a>
               <?php if ($p['status'] === 'in_transit'): ?>
                 <form method="post" action="/admin/parcels/<?= (int) $p['id'] ?>/notify" style="display:inline;">
                   <?= csrf_field() ?>

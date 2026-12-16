@@ -1,8 +1,15 @@
 <?php
-/** @var array $trip, array $seats, array $seatLabels, array $errors, array $old */
+/** @var array $trip, array $seats, array $seatLabels, array $errors, array $old, array $pickupPoints, array $dropoffPoints, array $dropoffFares */
 sort($seats);
 $seatLabels = $seatLabels ?? [];
 $old = $old ?? [];
+$pickupPoints = $pickupPoints ?? [];
+$dropoffPoints = $dropoffPoints ?? [];
+$dropoffFares = $dropoffFares ?? [];
+$dropoffFareMap = [];
+foreach ($dropoffFares as $f) {
+    $dropoffFareMap[$f['name']] = (float) $f['price'];
+}
 ?>
 <div class="bk-seatpage">
   <div class="bk-seatcard bk-seatcard-solo">
@@ -19,6 +26,30 @@ $old = $old ?? [];
 
       <form method="post" action="/book/<?= (int) $trip['id'] ?>/passengers" class="bk-compact-form">
         <?= csrf_field() ?>
+
+        <div class="bk-pax-card">
+          <div class="bk-field-row">
+            <div class="bk-field">
+              <label>Pickup point <span style="font-weight:400;">(where in <?= e($trip['origin']) ?> would you like to be picked up?)</span></label>
+              <select name="pickup_point" required>
+                <option value="">Select pickup point</option>
+                <?php foreach ($pickupPoints as $p): ?>
+                  <option value="<?= e($p) ?>" <?= ($old['pickup_point'] ?? '') === $p ? 'selected' : '' ?>><?= e($p) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+            <div class="bk-field">
+              <label>Drop-off point <span style="font-weight:400;">(where in <?= e($trip['destination']) ?> would you like to be dropped?)</span></label>
+              <select name="dropoff_point" id="dropoffPointSelect">
+                <option value="">Select drop-off point</option>
+                <?php foreach ($dropoffPoints as $p): ?>
+                  <option value="<?= e($p) ?>" <?= ($old['dropoff_point'] ?? '') === $p ? 'selected' : '' ?>><?= e($p) ?></option>
+                <?php endforeach; ?>
+              </select>
+              <p id="dropoffFareHint" style="margin:6px 0 0; font-size:0.82rem; color:var(--accent, #2a6);"></p>
+            </div>
+          </div>
+        </div>
 
         <?php foreach ($seats as $i => $seat): ?>
           <div class="bk-pax-card">
@@ -120,5 +151,20 @@ $old = $old ?? [];
       if (!rows.children.length) addRow();
     }
   });
+})();
+
+(function () {
+  const fares = <?= json_encode($dropoffFareMap, JSON_THROW_ON_ERROR) ?>;
+  const select = document.getElementById('dropoffPointSelect');
+  const hint = document.getElementById('dropoffFareHint');
+  if (!select || !hint) return;
+
+  function updateHint() {
+    const price = fares[select.value];
+    hint.textContent = (select.value && price) ? ('Fare to ' + select.value + ': KES ' + price.toLocaleString() + ' per seat') : '';
+  }
+
+  select.addEventListener('change', updateHint);
+  updateHint();
 })();
 </script>

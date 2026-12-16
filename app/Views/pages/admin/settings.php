@@ -1,4 +1,4 @@
-<?php /** @var string $adminName, bool $onlineBookingEnabled, string $googleSiteVerification, string $contactNotifyPhone */ ?>
+<?php /** @var string $adminName, bool $onlineBookingEnabled, string $googleSiteVerification, string $contactNotifyPhone, string $parcelInquiryPhone */ ?>
 <div class="admin-card" style="margin-bottom:20px; max-width:640px;">
   <div class="admin-card-title" style="margin-bottom:10px;">Settings</div>
   <p style="color:var(--admin-text-soft); font-size:0.85rem; margin:0;">
@@ -68,6 +68,25 @@
     <div class="field" style="margin-bottom:14px;">
       <label>Phone number to receive these messages</label>
       <input type="tel" name="phone" value="<?= e($contactNotifyPhone) ?>" placeholder="07XXXXXXXX">
+    </div>
+    <button type="submit" class="admin-btn">Save</button>
+  </form>
+</div>
+
+<div class="admin-card" style="margin-bottom:20px; max-width:640px;">
+  <div class="admin-card-title" style="margin-bottom:10px;">Parcel Inquiry Number</div>
+  <p style="color:var(--admin-text-soft); font-size:0.85rem; margin:0 0 14px;">
+    Shown at the end of every parcel SMS (booked, arrived, ready for pickup) as the number customers can call to
+    inquire about their parcel.
+  </p>
+  <?php if (!empty($_GET['saved']) && $_GET['saved'] === 'parcel'): ?>
+    <div style="background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.4); color:var(--admin-green, #22c55e); padding:10px 14px; border-radius:8px; font-size:0.84rem; margin-bottom:14px;">Saved.</div>
+  <?php endif; ?>
+  <form method="post" action="/admin/settings/parcel-inquiry-phone">
+    <?= csrf_field() ?>
+    <div class="field" style="margin-bottom:14px;">
+      <label>Inquiry phone number</label>
+      <input type="tel" name="phone" value="<?= e($parcelInquiryPhone) ?>" placeholder="07XXXXXXXX">
     </div>
     <button type="submit" class="admin-btn">Save</button>
   </form>
