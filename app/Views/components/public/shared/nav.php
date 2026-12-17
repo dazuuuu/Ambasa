@@ -9,6 +9,8 @@ $activePage = $activePage ?? '';
       <ul class="nav-links" id="navLinks">
         <li><a href="/" class="<?= $activePage === 'home' ? 'active' : '' ?>">Home</a></li>
         <li><a href="/destinations" class="<?= $activePage === 'destinations' ? 'active' : '' ?>">Destinations</a></li>
+        <li><a href="/services" class="<?= $activePage === 'services' ? 'active' : '' ?>">Services</a></li>
+        <li><a href="/blog" class="<?= $activePage === 'blog' ? 'active' : '' ?>">Blog</a></li>
         <li><a href="/about" class="<?= $activePage === 'about' ? 'active' : '' ?>">About Us</a></li>
         <li><a href="/contact" class="<?= $activePage === 'contact' ? 'active' : '' ?>">Contact Us</a></li>
       </ul>

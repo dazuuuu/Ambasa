@@ -2,7 +2,7 @@
 $parcels = $parcels ?? [];
 ?>
 <div class="admin-card" style="margin-bottom:16px;">
-  <a href="/admin/conductor">&larr; Back to Today's Trips</a>
+  <a href="/admin/conductor/trips">&larr; Back to Today's Trips</a>
 </div>
 
 <div class="admin-card" style="margin-bottom:16px;">
@@ -39,9 +39,9 @@ $parcels = $parcels ?? [];
 </div>
 
 <div class="admin-card">
-  <div class="admin-card-title" style="margin-bottom:12px;">Parcels on This Trip</div>
+  <div class="admin-card-title" style="margin-bottom:12px;">My parcels on this trip</div>
   <?php if (empty($parcels)): ?>
-    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No parcels on this trip.</p>
+    <p style="color:var(--admin-text-soft); font-size:0.88rem;">You have no parcels on this trip.</p>
   <?php else: ?>
     <div style="overflow-x:auto;">
       <table class="admin-excel-table">

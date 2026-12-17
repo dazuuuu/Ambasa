@@ -9,3 +9,4 @@
 /storage/cache/*
 /storage/sessions/*
 .hostinger/
+/public/uploads/website/

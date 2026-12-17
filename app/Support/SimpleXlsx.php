@@ -109,11 +109,12 @@ class SimpleXlsx
     {
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' .
             '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' .
-            '<fonts count="4">' .
+            '<fonts count="5">' .
             '<font><sz val="11"/><name val="Calibri"/></font>' .
             '<font><b/><sz val="16"/><name val="Calibri"/><color rgb="FF0B1624"/></font>' .
             '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>' .
             '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF14532D"/></font>' .
+            '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFB91C1C"/></font>' .
             '</fonts>' .
             '<fills count="3">' .
             '<fill><patternFill patternType="none"/></fill>' .
@@ -125,7 +126,7 @@ class SimpleXlsx
             '<border><left/><right/><top style="thin"><color rgb="FF14321F"/></top><bottom/><diagonal/></border>' .
             '</borders>' .
             '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' .
-            '<cellXfs count="8">' .
+            '<cellXfs count="9">' .
             '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' .                                                    // 0 normal
             '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>' .                                      // 1 title
             '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>' .                        // 2 band header
@@ -134,6 +135,7 @@ class SimpleXlsx
             '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf>' . // 5 row value
             '<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>' .                      // 6 total label
             '<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right"/></xf>' . // 7 total value
+            '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>' .
             '</cellXfs>' .
             '</styleSheet>';
     }
@@ -214,28 +216,29 @@ class SimpleXlsx
         $r += 2;
 
         foreach ($sections as $section) {
-            $xmlRows[] = '<row r="' . $r . '">' . self::cell(0, $r, (string) $section['heading'], 3) . '</row>';
+            $red = !empty($section['expense']);
+            $xmlRows[] = '<row r="' . $r . '">' . self::cell(0, $r, (string) $section['heading'], $red ? 8 : 3) . '</row>';
             $r++;
 
             foreach ($section['rows'] as [$label, $values]) {
-                $cells = [self::cell(0, $r, (string) $label, 4)];
+                $cells = [self::cell(0, $r, (string) $label, $red ? 8 : 4)];
                 $total = 0.0;
                 foreach (array_values($values) as $i => $v) {
-                    $cells[] = self::cell($i + 1, $r, self::money((float) $v), 5);
+                    $cells[] = self::cell($i + 1, $r, self::money((float) $v), $red ? 8 : 5);
                     $total += (float) $v;
                 }
-                $cells[] = self::cell($colCount, $r, self::money($total), 5);
+                $cells[] = self::cell($colCount, $r, self::money($total), $red ? 8 : 5);
                 $xmlRows[] = '<row r="' . $r . '">' . implode('', $cells) . '</row>';
                 $r++;
             }
 
-            $cells = [self::cell(0, $r, (string) $section['total_label'], 6)];
+            $cells = [self::cell(0, $r, (string) $section['total_label'], $red ? 8 : 6)];
             $grandTotal = 0.0;
             foreach (array_values($section['total_values']) as $i => $v) {
-                $cells[] = self::cell($i + 1, $r, self::money((float) $v), 7);
+                $cells[] = self::cell($i + 1, $r, self::money((float) $v), $red ? 8 : 7);
                 $grandTotal += (float) $v;
             }
-            $cells[] = self::cell($colCount, $r, self::money($grandTotal), 7);
+            $cells[] = self::cell($colCount, $r, self::money($grandTotal), $red ? 8 : 7);
             $xmlRows[] = '<row r="' . $r . '">' . implode('', $cells) . '</row>';
             $r += 2;
         }

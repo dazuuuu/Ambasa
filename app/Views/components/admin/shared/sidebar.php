@@ -33,7 +33,12 @@ if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
         ['key' => 'parcels-waiting', 'label' => 'Parcels: Waiting', 'href' => '/admin/parcels/waiting', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'parcels', 'label' => 'Parcels: Records', 'href' => '/admin/parcels', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'fleet', 'label' => 'Buses', 'href' => '/admin/fleet', 'icon' => 'bus', 'group' => 'Main'],
+        ...(($role==='superadmin' || (!empty($_SESSION['admin_office_id']) && in_array('reports',$permissions,true)
+            && in_array($_SESSION['admin_account_type'] ?? '',['admin','manager'],true)))
+            ? [['key'=>'finances','label'=>'Finances','href'=>'/admin/finances','icon'=>'chart','alwaysAllowed'=>true,'group'=>'Reports']] : []),
         ['key' => 'analytics', 'label' => 'Analytics', 'href' => '/admin/analytics', 'icon' => 'chart', 'group' => 'Reports'],
+        ...((($_SESSION['admin_account_type'] ?? '')==='admin' && !empty($_SESSION['admin_office_id']) && !in_array('reports',$permissions,true))
+            ? [['key'=>'expenses','label'=>'Expense history','href'=>'/admin/reports?tab=expenses','icon'=>'reports','alwaysAllowed'=>true,'group'=>'Reports']] : []),
         ['key' => 'reports', 'label' => 'Reports', 'href' => '/admin/reports', 'icon' => 'reports', 'alwaysAllowed' => in_array($_SESSION['admin_account_type'] ?? '', ['frontdesk', 'manager'], true), 'group' => 'Reports'],
         ['key' => 'customers', 'label' => 'Customers', 'href' => '/admin/customers', 'icon' => 'users', 'group' => 'Reports'],
         // Gated on the same 'customers' permission as the Customers page (Manager
@@ -44,6 +49,10 @@ if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
         ['key' => 'notifications', 'label' => 'Notifications', 'href' => '/admin/notifications', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'],
     ];
 
+    if (in_array($_SESSION['admin_account_type'] ?? '', ['admin', 'superadmin'], true)) {
+        $nav[] = ['key'=>'extra', 'label'=>'Extra Sales', 'href'=>'/admin/extra-sales', 'icon'=>'ticket', 'alwaysAllowed'=>true, 'group'=>'Reports'];
+        $nav[] = ['key' => 'website', 'label' => 'Website', 'href' => '/admin/website', 'icon' => 'home', 'alwaysAllowed' => true, 'group' => 'System'];
+    }
     if ($role === 'superadmin') {
         $nav[] = ['key' => 'offices', 'label' => 'Offices', 'href' => '/admin/offices', 'icon' => 'map', 'group' => 'Main'];
         $nav[] = ['key' => 'staff', 'label' => 'Staff (all)', 'href' => '/admin/staff', 'icon' => 'staff', 'group' => 'Staff'];

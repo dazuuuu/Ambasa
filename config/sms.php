@@ -1,12 +1,14 @@
 <?php
 
-/**
- * SMS gateway settings (Taifa Mobile Ltd — api.taifamobile.co.ke). Set
- * TAIFA_API_KEY and TAIFA_SENDER_NAME in .env to enable live SMS. Until
- * then, Sms::send() just logs to storage/logs/sms.log and returns false.
- */
+// Keep the live gateway credentials outside the replaceable web directory.
+// An explicit local or process setting (even an empty one) takes precedence.
+if (basename(BASE_PATH) === 'public_html'
+    && !isset($_ENV['TAIFA_API_KEY']) && !isset($_ENV['TAIFA_SENDER_NAME'])
+    && getenv('TAIFA_API_KEY') === false && getenv('TAIFA_SENDER_NAME') === false) {
+    ambasa_load_env(dirname(BASE_PATH).'/.ambasa-sms.env');
+}
 
 return [
-    'api_key' => $_ENV['TAIFA_API_KEY'] ?? '',
-    'sender_name' => $_ENV['TAIFA_SENDER_NAME'] ?? '',
+    'api_key' => trim((string) ($_ENV['TAIFA_API_KEY'] ?? getenv('TAIFA_API_KEY'))),
+    'sender_name' => trim((string) ($_ENV['TAIFA_SENDER_NAME'] ?? getenv('TAIFA_SENDER_NAME'))),
 ];

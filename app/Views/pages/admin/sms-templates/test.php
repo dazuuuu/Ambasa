@@ -13,19 +13,17 @@
 
 <?php if (!$configured): ?>
   <div class="admin-card" style="margin-bottom:20px; max-width:640px; border-color:var(--admin-pink, #d33);">
-    <strong style="color:var(--admin-pink, #d33);">SMS gateway not configured.</strong> No message will actually be
-    sent until the API key and sender name are set — it will just be logged. Go ahead and test anyway if you want to
-    confirm the logging, but delivery will fail.
+    <strong style="color:var(--admin-pink, #d33);">SMS gateway not configured.</strong> Set the Taifa Mobile API key and sender name before sending a test.
   </div>
 <?php endif; ?>
 
 <?php if ($result): ?>
   <div class="admin-card" style="margin-bottom:20px; max-width:640px; border-color:<?= $result['ok'] ? 'var(--admin-green)' : 'var(--admin-pink, #d33)' ?>;">
     <?php if ($result['ok']): ?>
-      <strong style="color:var(--admin-green);">Sent successfully to <?= e($result['phone']) ?>.</strong> Check that phone for the message.
+      <strong style="color:var(--admin-green);">Gateway accepted the message for <?= e($result['phone']) ?>.</strong> Check that phone for the message.
     <?php else: ?>
       <strong style="color:var(--admin-pink, #d33);">Send failed</strong> for <?= e($result['phone']) ?>.
-      <?= $result['configured'] ? 'The gateway rejected it — check the sender name is approved and the wallet has balance.' : 'The SMS gateway is not configured yet.' ?>
+      <?= $result['configured'] ? 'Check the SMS log for the connection and gateway status codes.' : 'The SMS gateway is not configured yet.' ?>
     <?php endif; ?>
   </div>
 <?php endif; ?>

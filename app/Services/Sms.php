@@ -5,12 +5,6 @@ namespace App\Services;
 use App\Core\Application;
 use App\Core\Database;
 
-/**
- * SMS sender (Taifa Mobile Ltd REST API). Inactive until TAIFA_API_KEY and
- * TAIFA_SENDER_NAME are set in .env — see config/sms.php. Until then,
- * send() logs the message to storage/logs/sms.log and returns false
- * instead of actually sending.
- */
 class Sms
 {
     private const ENDPOINT = 'https://api.taifamobile.co.ke/v2/sms/sendsms';
@@ -34,7 +28,7 @@ class Sms
         $template = $stmt->fetchColumn();
 
         if ($template === false) {
-            self::log($phone, "[missing template: {$key}]", 'NOT SENT — template missing or inactive');
+            self::log('SKIPPED template missing or inactive: '.preg_replace('/[^a-z0-9_]/i', '', $key));
             return false;
         }
 
@@ -49,7 +43,7 @@ class Sms
     public static function send(string $phone, string $message): bool
     {
         if (!self::isConfigured()) {
-            self::log($phone, $message, 'NOT SENT — SMS gateway not configured');
+            self::log('SKIPPED gateway not configured');
             return false;
         }
 
@@ -69,14 +63,17 @@ class Sms
             CURLOPT_TIMEOUT => 20,
         ]);
         $response = curl_exec($ch);
-        $curlOk = curl_errno($ch) === 0;
+        $error = curl_errno($ch);
+        $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
-        $result = $curlOk ? json_decode((string) $response, true) : null;
+        $result = json_decode((string) $response, true);
         $first = is_array($result) ? ($result[0] ?? $result) : null;
-        $ok = $curlOk && is_array($first) && ($first['status_code'] ?? '') === '1000';
-
-        self::log($phone, $message, $ok ? 'SENT' : 'FAILED: ' . $response);
+        $code = $first['status_code'] ?? null;
+        $status = is_int($code) || (is_string($code) && preg_match('/^[0-9]{1,6}$/D', $code))
+            ? (string) $code : 'unknown';
+        $ok = !$error && $http >= 200 && $http < 300 && $status === '1000';
+        self::log(($ok ? 'ACCEPTED' : 'FAILED')." http=$http curl=$error status=$status");
 
         return $ok;
     }
@@ -93,9 +90,14 @@ class Sms
         return $phone;
     }
 
-    private static function log(string $phone, string $message, string $status): void
+    // Messages can contain login codes and credentials. Never log raw requests or responses.
+    private static function log(string $status): void
     {
-        $line = sprintf("[%s] %s -> %s | %s\n", date('c'), $status, $phone, $message);
-        @file_put_contents(BASE_PATH . '/storage/logs/sms.log', $line, FILE_APPEND);
+        $directory = BASE_PATH.'/storage/logs';
+        $line = sprintf("[%s] %s\n", date('c'), $status);
+        if ((!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory))
+            || @file_put_contents($directory.'/sms.log', $line, FILE_APPEND | LOCK_EX) === false) {
+            error_log('SMS '.$status);
+        }
     }
 }

@@ -6,6 +6,8 @@
  */
 
 use App\Core\View;
+use App\Services\Website;
+use App\Services\RouteStops;
 use App\Core\Database;
 use App\Support\BusLayout;
 use App\Support\SimplePdf;
@@ -24,79 +26,23 @@ $destinations = fn () => require BASE_PATH . '/app/Data/destinations.php';
 // the full Nairobi-Moyale run all share the same physical bus).
 $fetchPublicSegments = function (): array {
     $pdo = Database::connection();
-    $routes = $pdo->query(
-        'SELECT routes.* FROM routes
-         WHERE routes.is_active = 1 AND routes.price > 0
-           AND EXISTS (SELECT 1 FROM buses WHERE buses.id = routes.bus_id)
-         ORDER BY routes.origin ASC'
-    )->fetchAll();
-
     $segments = [];
-    foreach ($routes as $route) {
-        $segments[] = [
-            'from' => $route['origin'],
-            'to' => $route['destination'],
-            'price' => (float) $route['price'],
-            'duration' => '',
-        ];
-
-        $stmt = $pdo->prepare(
-            'SELECT route_stops.price, offices.name AS office_name
-             FROM route_stops JOIN offices ON offices.id = route_stops.office_id
-             WHERE route_stops.route_id = :route_id AND route_stops.price > 0 ORDER BY route_stops.stop_order ASC'
-        );
-        $stmt->execute(['route_id' => $route['id']]);
-
-        foreach ($stmt->fetchAll() as $stop) {
-            $segments[] = [
-                'from' => $route['origin'],
-                'to' => $stop['office_name'],
-                'price' => (float) $stop['price'],
-                'duration' => '',
-            ];
+    foreach (RouteStops::activeRoutes($pdo) as $route) {
+        $starts = ['direct'=>$route['origin']] + array_column($route['stops'],'name','key');
+        foreach ($starts as $pickup=>$from) {
+            $ends = ['direct'=>$route['destination']];
+            foreach ($route['stops'] as $key=>$stop) {
+                if ($key === $pickup) $ends = ['direct'=>$route['destination']];
+                else $ends[$key] = $stop['name'];
+            }
+            foreach ($ends as $drop=>$to) {
+                $segment = RouteStops::segment($route,$route['stops'],$pickup,$drop);
+                $segments[] = ['from'=>$from,'to'=>$to,'price'=>$segment['price'],'duration'=>'',
+                    'route_id'=>$route['id'],'pickup'=>$pickup,'drop'=>$drop];
+            }
         }
     }
-
     return $segments;
-};
-
-// A stop segment ("Nairobi to Isiolo") isn't its own trip row — trips are
-// always stored with the route's full origin/destination. This resolves a
-// requested stop back to the route it belongs to, and the fare for it,
-// authoritatively from the database (never trusted from the client).
-$resolveStopSegment = function (string $from, string $stopOfficeName): ?array {
-    $pdo = Database::connection();
-    $stmt = $pdo->prepare(
-        'SELECT routes.destination AS route_destination, route_stops.price
-         FROM routes JOIN route_stops ON route_stops.route_id = routes.id
-         JOIN offices ON offices.id = route_stops.office_id
-         WHERE routes.origin = :from AND routes.is_active = 1 AND route_stops.price > 0 AND offices.name = :stop
-         LIMIT 1'
-    );
-    $stmt->execute(['from' => $from, 'stop' => $stopOfficeName]);
-    $row = $stmt->fetch();
-
-    return $row ? ['destination' => $row['route_destination'], 'price' => (float) $row['price']] : null;
-};
-
-// Given a trip and a requested stop office name, confirms that stop is
-// actually on this trip's route and returns its id + authoritative price —
-// never trust a fare or office id passed in from the client directly.
-$resolveStopForTrip = function (array $trip, string $stopOfficeName): ?array {
-    if (!$trip['route_id']) {
-        return null;
-    }
-
-    $stmt = Database::connection()->prepare(
-        'SELECT offices.id AS office_id, route_stops.price
-         FROM route_stops JOIN offices ON offices.id = route_stops.office_id
-         WHERE route_stops.route_id = :route_id AND route_stops.price > 0 AND offices.name = :stop
-         LIMIT 1'
-    );
-    $stmt->execute(['route_id' => $trip['route_id'], 'stop' => $stopOfficeName]);
-    $row = $stmt->fetch();
-
-    return $row ? ['office_id' => (int) $row['office_id'], 'price' => (float) $row['price'], 'name' => $stopOfficeName] : null;
 };
 
 // An online booking reserves its seat the moment the passenger form is
@@ -143,7 +89,10 @@ $reservedSeats = function (int $tripId): array {
 $findTrip = function (int $id) {
     $stmt = Database::connection()->prepare(
         'SELECT trips.*, buses.name AS bus_name, buses.plate_number, buses.total_seats, buses.seat_layout
-         FROM trips JOIN buses ON buses.id = trips.bus_id WHERE trips.id = :id'
+         FROM trips JOIN buses ON buses.id = trips.bus_id
+         JOIN routes r ON r.id=trips.route_id AND r.is_active=1
+         WHERE trips.id = :id AND trips.status="scheduled" AND trips.price>0
+           AND trips.office_id=r.office_id AND trips.arrival_office_id=r.arrival_office_id'
     );
     $stmt->execute(['id' => $id]);
 
@@ -169,67 +118,35 @@ $router->get('/book', function () use ($fetchPublicSegments) {
     ]);
 });
 
-$router->get('/book/results', function ($request) use ($resolveStopSegment) {
+$router->get('/book/results', function ($request) use ($fetchPublicSegments) {
     if (!online_booking_enabled()) {
         header('Location: /book');
         exit;
     }
 
-    $from = trim((string) $request->input('from', 'Nairobi'));
-    $to = trim((string) $request->input('to', 'Moyale'));
+    $from = trim((string) $request->input('from'));
+    $to = trim((string) $request->input('to'));
     $date = trim((string) $request->input('date', date('Y-m-d')));
 
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
         $date = date('Y-m-d');
     }
 
-    // "To" may be a route's final destination (normal case) or an
-    // intermediate stop sold as its own segment — trips are only ever
-    // stored under the route's full origin/destination, so resolve the stop
-    // back to that and remember its own fare for display and booking.
-    $tripDestination = $to;
-    $stopFare = null;
-    $stmt = Database::connection()->prepare(
-        'SELECT trips.*, buses.name AS bus_name, buses.total_seats
-         FROM trips JOIN buses ON buses.id = trips.bus_id
-         JOIN routes ON routes.id = trips.route_id
-         WHERE trips.origin = :from AND trips.destination = :to AND trips.travel_date = :date AND trips.status = "scheduled"
-           AND routes.is_active = 1 AND trips.price > 0
-           AND (trips.bus_id = routes.bus_id OR EXISTS (
-               SELECT 1 FROM route_bus_rotation rotation
-               WHERE rotation.route_id = routes.id AND rotation.bus_id = trips.bus_id
-           ))
-         ORDER BY trips.departure_time ASC'
-    );
-    $stmt->execute(['from' => $from, 'to' => $to, 'date' => $date]);
-    $trips = $stmt->fetchAll();
-
-    if (!$trips) {
-        $stop = $resolveStopSegment($from, $to);
-        if ($stop) {
-            $tripDestination = $stop['destination'];
-            $stopFare = $stop['price'];
-            $stmt->execute(['from' => $from, 'to' => $tripDestination, 'date' => $date]);
-            $trips = $stmt->fetchAll();
+    $trips = [];
+    $pdo = Database::connection();
+    $run = $pdo->prepare("SELECT t.id FROM trips t JOIN routes r ON r.id=t.route_id
+        WHERE t.route_id=? AND t.travel_date=? AND t.status='scheduled' AND t.price>0
+          AND t.office_id=r.office_id AND t.arrival_office_id=r.arrival_office_id
+        ORDER BY t.departure_time LIMIT 1");
+    foreach ($fetchPublicSegments() as $segment) {
+        if ($segment['from'] !== $from || $segment['to'] !== $to) continue;
+        $run->execute([$segment['route_id'],$date]);
+        if ($id = $run->fetchColumn()) {
+            $query = http_build_query(['pickup_key'=>$segment['pickup'],'fare_destination'=>$segment['drop']]);
+            header("Location: /book/$id/seats?$query");
+            exit;
         }
     }
-
-    // One route search opens one seat layout regardless of duplicate trip rows.
-    if (!empty($trips)) {
-        $query = $stopFare !== null ? '?stop_office=' . urlencode($to) : '';
-        header('Location: /book/' . $trips[0]['id'] . '/seats' . $query);
-        exit;
-    }
-
-    foreach ($trips as &$trip) {
-        $stmt2 = Database::connection()->prepare(
-            'SELECT COUNT(*) FROM trip_passengers WHERE trip_id = :id AND payment_status != "failed"'
-        );
-        $stmt2->execute(['id' => $trip['id']]);
-        $trip['seats_taken'] = (int) $stmt2->fetchColumn();
-        $trip['display_price'] = $stopFare ?? (float) $trip['price'];
-    }
-    unset($trip);
 
     return View::render('public/booking/results', [
         'pageTitle' => "{$from} to {$to} — Ambasa Liner",
@@ -238,11 +155,11 @@ $router->get('/book/results', function ($request) use ($resolveStopSegment) {
         'to' => $to,
         'date' => $date,
         'trips' => $trips,
-        'stopOffice' => $stopFare !== null ? $to : null,
+        'stopOffice' => null,
     ]);
 });
 
-$router->get('/book/{trip}/seats', function ($request, $params) use ($findTrip, $bookedSeats, $reservedSeats, $resolveStopForTrip) {
+$router->get('/book/{trip}/seats', function ($request, $params) use ($findTrip, $bookedSeats, $reservedSeats) {
     if (!online_booking_enabled()) {
         header('Location: /book');
         exit;
@@ -256,41 +173,18 @@ $router->get('/book/{trip}/seats', function ($request, $params) use ($findTrip, 
     }
 
     $layout = BusLayout::decode($trip['seat_layout'] ?? null, (int) $trip['total_seats']);
-    $stopOfficeName = trim((string) $request->input('stop_office', ''));
-    $stop = $stopOfficeName !== '' ? $resolveStopForTrip($trip, $stopOfficeName) : null;
-    $fareDestinations = [];
-    if ($trip) {
-        $fareDestinations[] = ['type' => 'direct', 'id' => 0, 'name' => $trip['destination'], 'price' => (float) $trip['price']];
-        $routeId = (int) ($trip['route_id'] ?: 0);
-        if (!$routeId) {
-            $routeStmt = Database::connection()->prepare(
-                'SELECT id FROM routes WHERE origin = :origin AND destination = :destination AND is_active = 1 LIMIT 1'
-            );
-            $routeStmt->execute(['origin' => $trip['origin'], 'destination' => $trip['destination']]);
-            $routeId = (int) $routeStmt->fetchColumn();
-        }
-        if ($routeId) {
-            $stopStmt = Database::connection()->prepare(
-                'SELECT offices.id, offices.name, route_stops.price FROM route_stops
-                 JOIN offices ON offices.id = route_stops.office_id
-                 WHERE route_stops.route_id = :route_id AND route_stops.price > 0 ORDER BY route_stops.stop_order ASC'
-            );
-            $stopStmt->execute(['route_id' => $routeId]);
-            foreach ($stopStmt->fetchAll() as $fareStop) {
-                $fareDestinations[] = ['type' => 'office', 'id' => (int) $fareStop['id'], 'name' => $fareStop['name'], 'price' => (float) $fareStop['price']];
-            }
-        }
-        $pointStmt = Database::connection()->prepare(
-            'SELECT id, name, price FROM pickup_points
-             WHERE is_active = 1 AND price > 0 AND route_id = :route_id ORDER BY name ASC'
-        );
-        $pointStmt->execute(['route_id' => $routeId]);
-        $pointRows = $pointStmt->fetchAll();
-        foreach ($pointRows as $point) {
-            $fareDestinations[] = ['type' => 'point', 'id' => (int) $point['id'], 'name' => $point['name'], 'price' => (float) $point['price']];
-        }
+    $fareDestinations = RouteStops::list(Database::connection(),(int)$trip['route_id']);
+    $pickup = (string)$request->input('pickup_key','direct');
+    $drop = (string)$request->input('fare_destination','direct');
+    foreach ($fareDestinations as $key=>$item) {
+        if ($request->input('stop_office') === $item['name']) $drop = $key;
     }
-
+    try {
+        $segment = RouteStops::segment($trip,$fareDestinations,$pickup,$drop);
+    } catch (DomainException $error) {
+        http_response_code(422);
+        exit(e($error->getMessage()));
+    }
     return View::render('public/booking/seats', [
         'pageTitle' => 'Select your seat — Ambasa Liner',
         'activePage' => 'book',
@@ -300,18 +194,19 @@ $router->get('/book/{trip}/seats', function ($request, $params) use ($findTrip, 
         'reserved' => $reservedSeats((int) $trip['id']),
         'locked' => array_values(array_filter(array_map('intval', explode(',', (string) $trip['locked_seats'])))),
         'error' => null,
-        'stop' => $stop,
+        'pickup'=>$pickup, 'drop'=>$drop, 'segment'=>$segment,
         'fareDestinations' => $fareDestinations,
     ]);
 });
 
-$router->post('/book/{trip}/seats', function ($request, $params) use ($findTrip, $bookedSeats, $reservedSeats, $resolveStopForTrip) {
+$router->post('/book/{trip}/seats', function ($request, $params) use ($findTrip, $bookedSeats, $reservedSeats) {
     if (!online_booking_enabled()) {
         header('Location: /book');
         exit;
     }
 
     $trip = $findTrip((int) $params['trip']);
+    if (!$trip) { http_response_code(404); exit('Trip not found.'); }
     $layout = $trip ? BusLayout::decode($trip['seat_layout'] ?? null, (int) $trip['total_seats']) : ['rows' => 0, 'cols' => 0, 'seats' => []];
     $validSeatNumbers = array_column($layout['seats'], 'number');
     $seats = array_values(array_unique(array_map('intval', (array) $request->input('seats', []))));
@@ -319,37 +214,14 @@ $router->post('/book/{trip}/seats', function ($request, $params) use ($findTrip,
     $reserved = $reservedSeats((int) $trip['id']);
     $locked = $trip ? array_values(array_filter(array_map('intval', explode(',', (string) $trip['locked_seats'])))) : [];
 
-    $stopOfficeName = trim((string) $request->input('stop_office', ''));
-    $stop = $trip && $stopOfficeName !== '' ? $resolveStopForTrip($trip, $stopOfficeName) : null;
-    $fareDestination = trim((string) $request->input('fare_destination', ''));
-    $selectedFare = $stop['price'] ?? (float) ($trip['price'] ?? 0);
-    $selectedOfficeId = $stop['office_id'] ?? null;
-    if (str_starts_with($fareDestination, 'point_')) {
-        $pointId = (int) substr($fareDestination, 6);
-        $routeId = $trip ? (int) ($trip['route_id'] ?: 0) : 0;
-        $pointStmt = Database::connection()->prepare(
-            'SELECT price FROM pickup_points
-             WHERE id = :id AND is_active = 1 AND price > 0 AND route_id = :route_id'
-        );
-        $pointStmt->execute(['id' => $pointId, 'route_id' => $routeId]);
-        $pointFare = $pointStmt->fetchColumn();
-        if ($pointFare !== false) {
-            $selectedFare = (float) $pointFare;
-            $selectedOfficeId = null;
-        }
-    } elseif (str_starts_with($fareDestination, 'office_')) {
-        $officeId = (int) substr($fareDestination, 7);
-        $selectedOfficeId = $officeId;
-        $routeId = (int) ($trip['route_id'] ?: 0);
-        $fareStmt = Database::connection()->prepare('SELECT price FROM route_stops WHERE route_id = :route_id AND office_id = :office_id AND price > 0');
-        $fareStmt->execute(['route_id' => $routeId, 'office_id' => $officeId]);
-        $fare = $fareStmt->fetchColumn();
-        if ($fare !== false) {
-            $selectedFare = (float) $fare;
-        }
-    } elseif ($fareDestination === 'direct') {
-        $selectedOfficeId = null;
-        $selectedFare = (float) ($trip['price'] ?? 0);
+    $fareDestinations = RouteStops::list(Database::connection(),(int)$trip['route_id']);
+    $pickup = (string)$request->input('pickup_key','direct');
+    $drop = (string)$request->input('fare_destination','direct');
+    try {
+        $segment = RouteStops::segment($trip,$fareDestinations,$pickup,$drop);
+    } catch (DomainException $error) {
+        http_response_code(422);
+        exit(e($error->getMessage()));
     }
 
     $invalid = array_intersect($seats, array_merge($booked, $locked));
@@ -365,15 +237,16 @@ $router->post('/book/{trip}/seats', function ($request, $params) use ($findTrip,
             'reserved' => $reserved,
             'locked' => $locked,
             'error' => 'Please choose at least one available seat.',
-            'stop' => $stop,
+            'pickup'=>$pickup, 'drop'=>$drop, 'segment'=>$segment, 'fareDestinations'=>$fareDestinations,
         ]);
     }
 
     $_SESSION['booking_selection'] = [
         'trip_id' => (int) $trip['id'],
         'seats' => $seats,
-        'dropoff_office_id' => $selectedOfficeId,
-        'fare' => $selectedFare,
+        'dropoff_office_id' => $drop === 'direct' ? null : $segment['end']['office_id'],
+        'pickup' => $segment['start']['name'], 'dropoff' => $segment['end']['name'],
+        'fare' => $segment['price'],
     ];
 
     header('Location: /book/' . $trip['id'] . '/passengers');
@@ -396,9 +269,7 @@ $router->get('/book/{trip}/passengers', function ($request, $params) use ($findT
         'trip' => $trip,
         'seats' => $selection['seats'],
         'seatLabels' => $seatLabels,
-        'pickupPoints' => pickup_points_for($trip['origin'], (int) ($trip['route_id'] ?? 0)),
-        'dropoffPoints' => pickup_points_for($trip['destination'], (int) ($trip['route_id'] ?? 0)),
-        'dropoffFares' => pickup_point_fares($trip['destination'], (int) ($trip['route_id'] ?? 0)),
+        'selection' => $selection,
         'errors' => [],
         'old' => [],
     ]);
@@ -421,8 +292,8 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
     $idNumbers = (array) $request->input('id_number', []);
     $genders = (array) $request->input('gender', []);
     $phones = (array) $request->input('phone', []);
-    $pickupPoint = trim((string) $request->input('pickup_point'));
-    $dropoffPoint = trim((string) $request->input('dropoff_point')) ?: null;
+    $pickupPoint = $selection['pickup'] ?? $trip['origin'];
+    $dropoffPoint = $selection['dropoff'] ?? $trip['destination'];
     $hasParcel = (bool) $request->input('has_parcel');
     $parcelItems = (array) $request->input('parcel_item', []);
     $parcelQtys = (array) $request->input('parcel_qty', []);
@@ -506,15 +377,14 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
                 'id_number' => $idNumbers, 'gender' => $genders, 'phone' => $phones, 'pickup_point' => $pickupPoint,
                 'dropoff_point' => $dropoffPoint,
             ],
-            'pickupPoints' => pickup_points_for($trip['origin'], (int) ($trip['route_id'] ?? 0)),
-            'dropoffPoints' => pickup_points_for($trip['destination'], (int) ($trip['route_id'] ?? 0)),
-            'dropoffFares' => pickup_point_fares($trip['destination'], (int) ($trip['route_id'] ?? 0)),
+            'selection' => $selection,
         ]);
     }
 
     $groupToken = generate_group_token();
     $pdo = Database::connection();
 
+    $pdo->beginTransaction();
     // The parcel section is captured once for the whole group (not per
     // passenger); it's recorded on the first passenger row for the existing
     // admin travel-list display, and as line items for the office to price.
@@ -565,7 +435,9 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
             'group_token' => $groupToken,
             'dropoff_office_id' => $selection['dropoff_office_id'] ?? null,
         ]);
+        \App\Services\PassengerProfiles::save($pdo,(int)$pdo->lastInsertId());
     }
+    $pdo->commit();
 
     unset($_SESSION['booking_selection']);
     $_SESSION['booking_contact_phone'] = $contactPhone;
@@ -575,8 +447,10 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
 });
 
 $router->get('/book/pay/{token}', function ($request, $params) {
+    \App\Policies\Frontdesk::checkPublicTicket($params['token'], true);
     $stmt = Database::connection()->prepare(
-        'SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time
+        'SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
+                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time
          FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
          WHERE group_token = :token'
     );
@@ -607,6 +481,7 @@ $router->get('/book/pay/{token}', function ($request, $params) {
 });
 
 $router->post('/book/pay/{token}/mpesa', function ($request, $params) {
+    \App\Policies\Frontdesk::checkPublicTicket($params['token'], true);
     $phone = trim((string) $request->input('phone'));
     $pdo = Database::connection();
 
@@ -642,6 +517,7 @@ $router->post('/book/pay/{token}/mpesa', function ($request, $params) {
 });
 
 $router->get('/book/pay/{token}/status', function ($request, $params) {
+    \App\Policies\Frontdesk::checkPublicTicket($params['token'], true);
     $pdo = Database::connection();
     $token = $params['token'];
     $stmt = $pdo->prepare('SELECT payment_status FROM trip_passengers WHERE group_token = :token LIMIT 1');
@@ -658,7 +534,8 @@ $router->get('/book/pay/{token}/status', function ($request, $params) {
         unset($_SESSION['sim_mpesa'][$token]);
 
         $stmt = $pdo->prepare(
-            'SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time, buses.name AS bus_name
+            'SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
+                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time, buses.name AS bus_name
              FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
              JOIN buses ON buses.id = trips.bus_id
              WHERE group_token = :token'
@@ -721,7 +598,8 @@ $router->post('/book/mpesa/callback', function ($request) {
         )->execute(['receipt' => $receiptNo, 'checkout' => $checkoutId]);
 
         $stmt = $pdo->prepare(
-            'SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time, buses.name AS bus_name
+            'SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
+                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time, buses.name AS bus_name
              FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
              JOIN buses ON buses.id = trips.bus_id
              WHERE mpesa_checkout_id = :checkout'
@@ -759,8 +637,10 @@ $router->post('/book/mpesa/callback', function ($request) {
 });
 
 $router->get('/book/receipts/{token}', function ($request, $params) {
+    \App\Policies\Frontdesk::checkPublicTicket($params['token'], true);
     $stmt = Database::connection()->prepare(
-        "SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time,
+        "SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
+                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time,
                 buses.name AS bus_name, buses.plate_number,
                 TRIM(CONCAT(driver.first_name, ' ', COALESCE(driver.last_name, ''))) AS driver_name
          FROM trip_passengers
@@ -835,8 +715,10 @@ $buildReceiptPdf = function (array $p): string {
 };
 
 $router->get('/book/receipt/{receipt}', function ($request, $params) use ($buildReceiptPdf) {
+    \App\Policies\Frontdesk::checkPublicTicket($params['receipt'], false);
     $stmt = Database::connection()->prepare(
-        "SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time,
+        "SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
+                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time,
                 buses.name AS bus_name, buses.plate_number,
                 TRIM(CONCAT(driver.first_name, ' ', COALESCE(driver.last_name, ''))) AS driver_name
          FROM trip_passengers
@@ -864,12 +746,16 @@ $router->get('/book/receipt/{receipt}', function ($request, $params) use ($build
     exit;
 });
 
-$router->get('/', function () use ($destinations) {
+$router->get('/', function () use ($destinations,$fetchPublicSegments) {
     $all = $destinations();
 
     return View::render('public/home', [
         'pageTitle' => 'Ambasa Liner — Passenger Transport',
         'activePage' => 'home',
+        'hero' => Website::find('home', 1),
+        'segments' => $fetchPublicSegments(),
+        'services' => Website::entries('services', true, 3),
+        'blog' => Website::entries('blog', true, 3),
         'metaDescription' => 'Ambasa Liner — daily long-distance bus travel between Nairobi, Isiolo, Marsabit and Moyale. Compare routes, pick a seat and book online in minutes.',
         'popularDestinations' => array_slice($all, 0, 3),
     ]);
@@ -1230,7 +1116,10 @@ $router->get('/robots.txt', function () {
 });
 
 $router->get('/sitemap.xml', function () use ($destinations) {
-    $pages = ['/', '/destinations', '/pricing', '/about', '/contact'];
+    $pages = ['/', '/destinations', '/pricing', '/about', '/contact', '/services', '/blog'];
+    foreach (Website::entries('blog') as $article) {
+        $pages[] = '/blog/' . $article['id'];
+    }
     if (online_booking_enabled()) {
         $pages[] = '/book';
     }

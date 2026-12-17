@@ -65,7 +65,14 @@ $typeLabels = ['frontdesk' => 'Frontdesk', 'conductor' => 'Conductor', 'manager'
     </div>
     <div class="field" style="margin-bottom:22px;">
       <label>Or create a new office</label>
-      <input type="text" name="new_office_name" placeholder="e.g. Mombasa Office">
+      <input type="text" name="new_office_name" placeholder="e.g. Mombasa Office" value="<?= old($old,'new_office_name') ?>" oninput="this.form.main_location.required = !!this.value.trim()">
+      <label for="town">Main location for new office</label>
+      <input id="town" name="main_location" list="towns" maxlength="100" placeholder="Town or city" value="<?= old($old,'main_location') ?>" <?= !empty($old['new_office_name']) ? 'required' : '' ?>>
+      <datalist id="towns">
+        <?php foreach (array_unique(array_filter(array_column($offices,'main_location'))) as $town): ?>
+          <option value="<?= e($town) ?>"></option>
+        <?php endforeach; ?>
+      </datalist>
     </div>
 
     <?php if ($lockedType === 'conductor'): ?>

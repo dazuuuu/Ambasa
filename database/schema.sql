@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS staff_members (
 CREATE TABLE IF NOT EXISTS offices (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
+    main_location VARCHAR(100) NULL,
     location VARCHAR(150) NULL,
     -- Major offices are route termini (origin/destination); small offices are stops only.
     is_major TINYINT(1) NOT NULL DEFAULT 0,
@@ -421,3 +422,78 @@ CREATE TABLE IF NOT EXISTS pickup_points (
     INDEX (town),
     FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS seat_transfers (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    passenger_id INT UNSIGNED NOT NULL,
+    receipt_number VARCHAR(30) NOT NULL,
+    previous_name VARCHAR(150) NOT NULL,
+    new_name VARCHAR(150) NOT NULL,
+    transferred_by INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX transfer_date_user (created_at, transferred_by),
+    INDEX transfer_passenger (passenger_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS website_content (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    kind ENUM('home','services','blog') NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    body MEDIUMTEXT NOT NULL,
+    image_path VARCHAR(160) NULL,
+    price DECIMAL(10,2) NULL,
+    published_at DATETIME NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX website_public (kind, published_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO website_content (id, kind, title, body, published_at)
+VALUES (1, 'home', 'Your Journey of Exploration Begins Here!',
+    'Experience the comfort of Kenya’s open road as you travel the Nairobi–Marsabit–Moyale corridor with Ambasa Liner — reliable coaches, friendly crew, every single day.', NOW())
+ON DUPLICATE KEY UPDATE id = id;
+
+CREATE TABLE IF NOT EXISTS extra_sales (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    receipt CHAR(24) NOT NULL UNIQUE,
+    seller_id INT UNSIGNED NOT NULL,
+    category ENUM('vouchers','cargo','upgrades','luggage','other') NOT NULL,
+    ticket_id INT UNSIGNED NULL,
+    description VARCHAR(255) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    method ENUM('cash','mpesa') NOT NULL,
+    mpesa_reference VARCHAR(32) NULL UNIQUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX seller_date (seller_id,created_at),
+    INDEX date_seller (created_at,seller_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+ALTER TABLE parcels ADD COLUMN received_by INT UNSIGNED NULL,
+    ADD COLUMN received_at DATETIME NULL,
+    ADD INDEX parcels_received (received_by,received_at),
+    ADD INDEX parcels_sent (recorded_by,created_at);
+
+CREATE TABLE passenger_profiles (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    passenger_name VARCHAR(150) NOT NULL,
+    phone VARCHAR(20) NOT NULL DEFAULT '',
+    id_number VARCHAR(30) NOT NULL DEFAULT '',
+    gender VARCHAR(10) NOT NULL DEFAULT '',
+    last_booking INT UNSIGNED NOT NULL,
+    UNIQUE KEY profile_details (passenger_name,phone,id_number,gender)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO passenger_profiles (passenger_name,phone,id_number,gender,last_booking)
+SELECT TRIM(passenger_name),COALESCE(phone,''),COALESCE(id_number,''),COALESCE(gender,''),MAX(id)
+FROM trip_passengers WHERE payment_status!='failed' AND TRIM(passenger_name)!=''
+GROUP BY TRIM(passenger_name),COALESCE(phone,''),COALESCE(id_number,''),COALESCE(gender,'');
+
+ALTER TABLE expenses
+    ADD approval_status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+    ADD reviewed_by INT UNSIGNED NULL,
+    ADD reviewed_at DATETIME NULL,
+    ADD review_note VARCHAR(255) NULL,
+    ADD desk_expense TINYINT(1) NOT NULL DEFAULT 0,
+    ADD INDEX expense_review (recorded_by,office_id,expense_date,approval_status);
+UPDATE expenses SET approval_status='approved', review_note='Recorded before expense review was introduced';
+ALTER TABLE frontdesk_sales_confirmations
+    ADD approved_expenses DECIMAL(12,2) NOT NULL DEFAULT 0,
+    ADD net_collected DECIMAL(12,2) NULL;

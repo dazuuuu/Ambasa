@@ -15,6 +15,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
     echo '<option value="">— Remove this stop —</option>';
     echo '<optgroup label="Offices">';
     foreach ($offices as $office) {
+        if ($office["is_major"]) continue;
         $sel = ($selectedType === 'office' && (int) $selectedId === (int) $office['id']) ? 'selected' : '';
         echo '<option value="office:' . (int) $office['id'] . '" ' . $sel . '>' . e($office['name']) . '</option>';
     }
@@ -27,7 +28,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
         echo '<optgroup label="' . e($label) . '">';
         foreach ($points as $point) {
             $sel = ($selectedType === 'point' && (int) $selectedId === (int) $point['id']) ? 'selected' : '';
-            echo '<option value="point:' . (int) $point['id'] . '" ' . $sel . '>' . e($point['town']) . ' — ' . e($point['name']) . '</option>';
+            echo '<option data-price="' . (float)$point['price'] . '" value="point:' . (int) $point['id'] . '" ' . $sel . '>' . e($point['town']) . ' — ' . e($point['name']) . '</option>';
         }
         echo '</optgroup>';
     };
@@ -37,7 +38,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
     $renderPointGroup('Pickup / Drop-off Points (general)', $globalPickupPoints);
 };
 ?>
-<div class="admin-card" style="margin-bottom:20px;">
+<div class="admin-card" style="margin-bottom:20px;flex:none;">
   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
     <div class="admin-card-title" style="margin:0;">Scheduled Routes (<?= count($routes) ?>)</div>
     <form method="post" action="/admin/routes/generate-trips" onsubmit="return confirm('Generate any missing trips for the next few days from the active routes below?');">
@@ -47,7 +48,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
   </div>
   <p style="color:var(--admin-text-soft); font-size:0.84rem; margin:0 0 16px;">
     Each route is a recurring template — "Bus X leaves this office at this time for this destination, at this price,
-    every day". A route can also pass through stops along the way (offices, or named pickup/drop-off points), each priced from the origin.
+    every day". A route can also pass through stops along the way (offices, or named pickup/drop-off points), in travel order. Use a small office for parcel collection. A named point needs a matching small office for parcels.
     A daily cron job (or the button above) turns every active route into the next few days' actual trips automatically.
   </p>
 
@@ -97,6 +98,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
               <?= $route['is_active'] ? '<span style="color:var(--admin-green); font-weight:700;">Active</span>' : '<span style="color:var(--admin-text-soft);">Paused</span>' ?>
             </td>
             <td style="text-align:right; white-space:nowrap;">
+              <button type="button" class="admin-logout js-return" style="width:auto" data-source="<?= (int)$route['id'] ?>">Set up return</button>
               <form method="post" action="/admin/routes/<?= (int) $route['id'] ?>/toggle" style="display:inline;">
                 <?= csrf_field() ?>
                 <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px;"><?= $route['is_active'] ? 'Pause' : 'Resume' ?></button>
@@ -123,8 +125,8 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                   </div>
                   <div class="field" style="margin:0;">
                     <label>Arrives at (major)</label>
-                    <select name="arrival_office_id">
-                      <option value="">— N/A —</option>
+                    <select name="arrival_office_id" required>
+                      <option value="">Select major office</option>
                       <?php foreach ($majorOffices as $office): ?>
                         <option value="<?= (int) $office['id'] ?>" <?= (int) ($route['arrival_office_id'] ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
                       <?php endforeach; ?>
@@ -140,11 +142,11 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                   </div>
                   <div class="field" style="margin:0;">
                     <label>Origin</label>
-                    <input type="text" name="origin" value="<?= e($route['origin']) ?>" required>
+                    <input type="text" readonly name="origin" value="<?= e($route['origin']) ?>" required>
                   </div>
                   <div class="field" style="margin:0;">
                     <label>Destination</label>
-                    <input type="text" name="destination" value="<?= e($route['destination']) ?>" required>
+                    <input type="text" readonly name="destination" value="<?= e($route['destination']) ?>" required>
                   </div>
                   <div class="field" style="margin:0;">
                     <label>Departs</label>
@@ -152,7 +154,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                   </div>
                   <div class="field" style="margin:0;">
                     <label>Fare (full route)</label>
-                    <input type="number" step="1" min="0" name="price" value="<?= (float) $route['price'] ?>" required>
+                    <input type="number" step="0.01" min="0.01" name="price" value="<?= (float) $route['price'] ?>" required>
                   </div>
                 </div>
 
@@ -167,7 +169,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                           </select>
                         </div>
                         <div class="field" style="margin:0;">
-                          <input type="number" step="1" min="0" name="stop_price[]" placeholder="Fare from origin (KES)" value="<?= (float) $stop['price'] ?>">
+                          <input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)" value="<?= (float) $stop['price'] ?>">
                         </div>
                       </div>
                     <?php endforeach; ?>
@@ -181,7 +183,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                         </select>
                       </div>
                       <div class="field" style="margin:0;">
-                        <input type="number" step="1" min="0" name="stop_price[]" placeholder="Fare from origin (KES)">
+                        <input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)">
                       </div>
                     </div>
                   </template>
@@ -217,7 +219,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
   <?php endif; ?>
 </div>
 
-<div class="admin-card" style="margin-bottom:20px;">
+<div class="admin-card" style="margin-bottom:20px;flex:none;">
   <div class="admin-card-title" style="margin-bottom:14px;">Add a Route</div>
   <form method="post" action="/admin/routes">
     <?= csrf_field() ?>
@@ -235,9 +237,9 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
         <?php endif; ?>
       </div>
       <div class="field">
-        <label>Arrives at (major, optional — auto-filled)</label>
-        <select name="arrival_office_id" id="newRouteArrivalId">
-          <option value="">— N/A —</option>
+        <label>Arrives at (major office)</label>
+        <select name="arrival_office_id" required id="newRouteArrivalId">
+          <option value="">Select major office</option>
           <?php foreach ($majorOffices as $office): ?>
             <option value="<?= (int) $office['id'] ?>" data-name="<?= e($office['name']) ?>"><?= e($office['name']) ?></option>
           <?php endforeach; ?>
@@ -256,11 +258,11 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
     <div class="admin-row admin-row-3">
       <div class="field">
         <label>Origin <span style="font-weight:400;">(auto-filled from office above)</span></label>
-        <input type="text" name="origin" id="newRouteOrigin" placeholder="e.g. Nairobi" required>
+        <input type="text" readonly name="origin" id="newRouteOrigin" placeholder="e.g. Nairobi" required>
       </div>
       <div class="field">
-        <label>Destination <span style="font-weight:400;">(auto-filled — edit if needed)</span></label>
-        <input type="text" name="destination" id="newRouteDestination" placeholder="e.g. Moyale" required>
+        <label>Destination <span style="font-weight:400;">(auto-filled)</span></label>
+        <input type="text" readonly name="destination" id="newRouteDestination" placeholder="e.g. Moyale" required>
       </div>
       <div class="field">
         <label>Departure time</label>
@@ -270,7 +272,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
     <div class="admin-row admin-row-2b">
       <div class="field">
         <label>Fare (KES) — full route, origin to final destination</label>
-        <input type="number" step="1" min="0" name="price" value="2500" required>
+        <input type="number" step="0.01" min="0.01" name="price" value="2500" required>
       </div>
     </div>
 
@@ -310,7 +312,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
       </select>
     </div>
     <div class="field" style="margin:0;">
-      <input type="number" step="1" min="0" name="stop_price[]" placeholder="Fare from origin (KES)">
+      <input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)">
     </div>
   </div>
 </template>
@@ -331,29 +333,57 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
   const stopTemplate = document.getElementById('routeStopRowTemplate');
   const rotationTemplate = document.getElementById('routeRotationRowTemplate');
 
-  // Auto-fill Origin/Destination from the major-office pickers: selecting the
-  // origin office fills its name into Origin, and — since most routes run
-  // between exactly two major offices — auto-picks "the other one" as the
-  // arrival office and Destination too. Directors can still edit by hand.
-  const officeSelect = document.getElementById('newRouteOfficeId');
-  const arrivalSelect = document.getElementById('newRouteArrivalId');
-  const originInput = document.getElementById('newRouteOrigin');
-  const destinationInput = document.getElementById('newRouteDestination');
-
-  if (officeSelect && arrivalSelect && originInput && destinationInput) {
-    officeSelect.addEventListener('change', function () {
-      const chosen = officeSelect.options[officeSelect.selectedIndex];
-      originInput.value = chosen ? (chosen.getAttribute('data-name') || '') : '';
-
-      const others = Array.from(arrivalSelect.options).filter(function (opt) {
-        return opt.value !== '' && opt.value !== officeSelect.value;
-      });
-      if (others.length === 1) {
-        arrivalSelect.value = others[0].value;
-        destinationInput.value = others[0].getAttribute('data-name') || '';
+  const form = document.querySelector('form[action="/admin/routes"]');
+  document.querySelectorAll('select[name="arrival_office_id"]').forEach(to => {
+    const fields = to.form.elements;
+    const from = fields.office_id;
+    function sync() {
+      const choices = [...to.options].filter(o => o.value && o.value !== from.value);
+      if (from.value && choices.length === 1) to.value = choices[0].value;
+      [...to.options].forEach(o => o.disabled = !!from.value && o.value === from.value);
+      if (from.value === to.value) to.value = '';
+      fields.origin.value = from.value ? from.selectedOptions[0].text : '';
+      fields.destination.value = to.value ? to.selectedOptions[0].text : '';
+    }
+    from.onchange = to.onchange = sync;
+    sync();
+  });
+  document.addEventListener('change', event => {
+    const select = event.target;
+    if (select.name !== 'stop_office_id[]') return;
+    const price = select.closest('.js-stop-row').querySelector('input');
+    price.required = !!select.value;
+    price.value = Number(select.selectedOptions[0].dataset.price) || '';
+  });
+  document.querySelectorAll('.js-return').forEach(button => button.onclick = () => {
+    const source = document.querySelector('form[action="/admin/routes/' + button.dataset.source + '"]');
+    const rows = document.getElementById('newRouteStopRows');
+    if (form.elements.office_id.value && !confirm('Replace the new route draft with this return route?')) return;
+    form.reset();
+    form.elements.office_id.value = source.elements.arrival_office_id.value;
+    form.elements.arrival_office_id.value = source.elements.office_id.value;
+    form.elements.office_id.onchange();
+    form.elements.departure_time.value = form.elements.price.value = '';
+    rows.replaceChildren();
+    const missing = [];
+    [...source.querySelectorAll('select[name="stop_office_id[]"]')].reverse().forEach(original => {
+      if (!original.value) return;
+      const row = stopTemplate.content.cloneNode(true);
+      const select = row.querySelector('select');
+      select.value = original.value;
+      if (!select.value) {
+        const name = original.selectedOptions[0].text.split(' — ').pop();
+        const match = [...select.options].find(o => o.value.startsWith('office:') && o.text === name);
+        if (!match) { missing.push(name); return; }
+        select.value = match.value;
       }
+      row.querySelector('input').required = true;
+      rows.appendChild(row);
     });
-  }
+    if (missing.length) alert('Add these route-specific stops manually: ' + missing.join(', '));
+    form.scrollIntoView({block:'center'});
+    form.elements.bus_id.focus({preventScroll:true});
+  });
 
   document.getElementById('addNewRouteStop').addEventListener('click', function () {
     document.getElementById('newRouteStopRows').appendChild(stopTemplate.content.cloneNode(true));

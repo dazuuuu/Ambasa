@@ -10,12 +10,21 @@
   once — each recipient gets an SMS telling them to come collect theirs.
 </p>
 
+<?php if (\App\Policies\Frontdesk::active()): ?>
+<form class="desk-row" method="get">
+  <label>Parcel code <input required name="code" autocomplete="off"></label>
+  <button class="admin-btn">Find for receipt</button>
+</form>
+<?php endif; ?>
 <div class="admin-card">
   <?php if (empty($parcels)): ?>
-    <p style="color:var(--admin-text-soft); font-size:0.88rem;">Nothing in transit to your office right now.</p>
+    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No matching parcel in transit to this office.</p>
   <?php else: ?>
   <form method="post" action="/admin/parcels/receive">
     <?= csrf_field() ?>
+    <?php if (\App\Policies\Frontdesk::active()): ?>
+      <input type="hidden" name="code" value="<?= e($parcels[0]['parcel_code']) ?>">
+    <?php endif; ?>
     <div style="overflow-x:auto;">
       <table class="admin-table">
         <thead>

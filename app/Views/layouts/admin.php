@@ -3,6 +3,11 @@
 $pageTitle = $pageTitle ?? 'Admin — Ambasa Liner';
 $activeNav = $activeNav ?? '';
 $adminName = $adminName ?? 'Admin';
+if (\App\Policies\Frontdesk::active()) {
+    if ($activeNav === 'parcels') $activeNav = 'send';
+    require __DIR__ . '/frontdesk.php';
+    return;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -34,6 +39,7 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
 }
 </script>
+<script defer src="/assets/js/app.js?v=<?= asset_version('js/app.js') ?>"></script>
 </head>
 <body class="admin-body">
 <div class="admin-shell">
@@ -60,7 +66,6 @@ if ('serviceWorker' in navigator) {
   </div>
 </div>
 <script src="/assets/js/admin/shell.js?v=<?= asset_version('js/admin/shell.js') ?>"></script>
-<script src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 <div id="notifToastStack" style="position:fixed; top:16px; right:16px; z-index:9999; display:flex; flex-direction:column; gap:8px;"></div>
 <script>
 (function () {

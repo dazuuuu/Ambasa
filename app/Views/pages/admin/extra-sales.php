@@ -1,0 +1,87 @@
+<?php
+use App\Services\ExtraSale;
+$ticket = (string) ($old['ticket'] ?? $_GET['ticket'] ?? '');
+$category = $old['category'] ?? ($ticket ? 'upgrades' : 'vouchers');
+?>
+<div class="admin-card" style="flex:none">
+  <h2>Record an extra sale</h2>
+  <p>Enter only the additional amount received. The original ticket fare stays on the ticket.</p>
+  <?php if ($error): ?><p class="admin-auth-error" role="alert"><?= e($error) ?></p>
+  <?php elseif (isset($_GET['saved'])): ?><p role="status">Sale saved. See the receipt below.</p><?php endif; ?>
+  <form method="post" action="/admin/extra-sales" id="extraForm">
+    <?= csrf_field() ?>
+    <input type="hidden" name="receipt" value="<?= bin2hex(random_bytes(12)) ?>">
+    <div class="admin-row admin-row-2b">
+      <div class="field"><label for="category">Sale type</label>
+        <select name="category" id="category">
+          <?php foreach (ExtraSale::TYPES as $key=>$label): ?>
+            <option value="<?= $key ?>" <?= $key===$category?'selected':'' ?>><?= $label ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="field"><label for="description" id="descriptionLabel">Description</label>
+        <input id="description" name="description" maxlength="200" required value="<?= e($old['description'] ?? '') ?>">
+      </div>
+      <div class="field"><label for="ticket">Paid ticket receipt number</label>
+        <input id="ticket" name="ticket" value="<?= e($ticket) ?>">
+      </div>
+      <div class="field"><label for="seat">New seat label</label>
+        <input id="seat" name="seat" value="<?= e($old['seat'] ?? '') ?>">
+      </div>
+      <div class="field"><label for="amount">Amount received (KES)</label>
+        <input id="amount" name="amount" type="number" min="0.01" max="99999999.99" step="0.01" required value="<?= e($old['amount'] ?? '') ?>">
+      </div>
+      <div class="field"><label for="method">Payment</label>
+        <select id="method" name="method"><option value="cash">Cash</option>
+          <option value="mpesa" <?= ($old['method'] ?? '')==='mpesa'?'selected':'' ?>>M-Pesa (manually confirmed)</option>
+        </select>
+      </div>
+      <div class="field"><label for="reference">Confirmed M-Pesa code</label>
+        <input id="reference" name="reference" maxlength="32" value="<?= e($old['reference'] ?? '') ?>">
+      </div>
+    </div>
+    <button type="submit" class="admin-btn" style="width:auto">Save sale</button>
+  </form>
+</div>
+<div class="admin-card" style="overflow-x:auto;flex:none">
+  <h2><?= $desk?'My recent extra sales':'Recent extra sales' ?></h2>
+  <table class="admin-table">
+    <thead><tr><th>Date</th><th>Receipt</th><?php if (!$desk): ?><th>Seller</th><?php endif; ?><th>Category</th><th>Details</th><th>Payment</th><th>KES</th></tr></thead>
+    <tbody>
+    <?php foreach ($records as $r): ?>
+      <tr><td><?= e($r['created_at']) ?></td><td><a target="_blank" rel="noopener" href="/admin/extra-sales?print=<?= e($r['receipt']) ?>">Print <?= e($r['receipt']) ?></a></td>
+        <?php if (!$desk): ?><td><?= e($r['name']) ?></td><?php endif; ?>
+        <td><?= e(ExtraSale::TYPES[$r['category']]) ?></td><td><?= e($r['description']) ?></td>
+        <td><?= $r['method']==='cash'?'Cash':'M-Pesa '.e($r['mpesa_reference']) ?></td>
+        <td><?= number_format($r['amount'],2) ?></td></tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+  <?php if (!$records): ?><p>No extra sales recorded yet.</p><?php endif; ?>
+</div>
+<script>
+(() => {
+  const form = document.getElementById('extraForm');
+  const fields = form.elements;
+  function show(field, visible) {
+    field.parentElement.hidden = !visible;
+    field.required = visible;
+    field.disabled = !visible;
+  }
+  function update() {
+    const type = fields.category.value;
+    show(fields.ticket, ['upgrades','luggage'].includes(type));
+    show(fields.seat, type === 'upgrades');
+    show(fields.reference, fields.method.value === 'mpesa');
+    document.getElementById('descriptionLabel').textContent = {
+      vouchers:'Voucher number and customer', cargo:'Cargo and destination', upgrades:'Upgrade details',
+      luggage:'Luggage description', other:'Source of income'
+    }[type];
+  }
+  form.addEventListener('change', update);
+  form.addEventListener('submit', event => {
+    if (!confirm('Record KES ' + fields.amount.value + (fields.category.value==='upgrades'?' and move passenger to seat '+fields.seat.value:'') + '?')) event.preventDefault();
+  });
+  update();
+})();
+</script>

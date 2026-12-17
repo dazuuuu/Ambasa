@@ -22,7 +22,16 @@ $isSuperadmin = ($_SESSION['admin_role'] ?? 'admin') === 'superadmin';
         <input type="text" name="name" value="<?= e($office['name']) ?>" required>
       </div>
       <div class="field" style="margin:0;">
-        <label>Location</label>
+        <label for="town">Main location (town or city)</label>
+        <input id="town" name="main_location" list="towns" required maxlength="100" placeholder="e.g. Moyale" value="<?= e($office['main_location'] ?? '') ?>">
+        <datalist id="towns">
+          <?php foreach ($towns as $town): ?>
+            <option value="<?= e($town) ?>"></option>
+          <?php endforeach; ?>
+        </datalist>
+      </div>
+      <div class="field">
+        <label>Street / landmark</label>
         <input type="text" name="location" value="<?= e($office['location'] ?? '') ?>">
       </div>
       <div class="field" style="margin:0;">
@@ -46,8 +55,8 @@ $isSuperadmin = ($_SESSION['admin_role'] ?? 'admin') === 'superadmin';
   </div>
   <div class="admin-card admin-stat-hero">
     <div class="admin-card-title">Net (after expenses)</div>
-    <div class="value">KES <?= money($collected - $expenses) ?></div>
-    <p>Expenses logged: KES <?= money($expenses) ?></p>
+    <div class="value">KES <?= number_format($collected - $expenses,2) ?></div>
+    <p>Expenses logged · KES <?= number_format($expenses,2) ?></p>
   </div>
 </div>
 

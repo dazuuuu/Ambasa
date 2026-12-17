@@ -3,13 +3,13 @@
  * @var string $tab, array $passengers, float $collected, float $collectedOnline, float $collectedOffice,
  * @var bool $canSeeRevenue, bool $canViewOfficeReports, array|null $revenue, array $customers, array $expenses, float $totalExpenses,
  * @var array $offices, array $officeList, array $staffReport, array $busReport, array $routeReport, array|null $selectedStaff, array $staffSales,
- * @var array $dailyStaffSales, array $parcelManifest, array $salesConfirmations, array $officeCategoryTotals, string $fromDate, string $toDate
+ * @var array $dailyStaffSales, array $parcelManifest, array $salesConfirmations, array $userSales, string $fromDate, string $toDate
  */
 $tabs = [
     'bookings' => 'Bookings',
     'finance' => 'Finance',
     'customers' => 'Customers',
-    'expenses' => 'Expenses',
+    'expenses' => 'Expense history',
     'offices' => 'Offices',
     'staff' => 'Frontdesk / Staff',
     'buses' => 'Buses',
@@ -19,10 +19,10 @@ $tabs = [
     'sales_collection' => 'Sales Collection',
 ];
 ?>
-<div style="display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap;">
+<div class="report-filter-card" style="display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap;">
   <?php foreach ($tabs as $key => $label): ?>
     <?php
-      $officeTabs = ['offices','staff','buses','routes','daily','parcels_manifest'];
+      $officeTabs = ['expenses','offices','staff','buses','routes','daily','parcels_manifest'];
       if ($key === 'sales_collection') {
         if (!in_array($_SESSION['admin_account_type'] ?? '', ['manager','admin','superadmin'], true)) continue;
       } elseif ($key !== 'bookings' && !$canSeeRevenue && !($canViewOfficeReports && in_array($key, $officeTabs, true))) continue;
@@ -81,8 +81,8 @@ $tabs = [
 
 <?php elseif ($tab === 'finance' && $canSeeRevenue): ?>
 
-  <div class="admin-card" style="margin-bottom:16px; display:flex; align-items:end; gap:10px; flex-wrap:wrap;">
-    <form method="get" action="/admin/reports/finance.xlsx" style="display:flex; gap:10px; align-items:end;">
+  <div class="admin-card report-filter-card" style="margin-bottom:16px; display:flex; align-items:end; gap:10px; flex-wrap:wrap;">
+    <form method="get" action="/admin/reports/finance.xlsx" style="display:flex; flex-wrap:wrap; gap:10px; align-items:end;">
       <div class="field" style="margin:0;">
         <label>Daily Finance Report (Excel)</label>
         <input type="date" name="date" value="<?= e(date('Y-m-d')) ?>" max="<?= e(date('Y-m-d')) ?>">
@@ -91,29 +91,29 @@ $tabs = [
     </form>
   </div>
 
-  <div class="admin-row admin-row-2" style="margin-bottom:20px;">
+  <?php if (!$canViewOfficeReports): ?>
+  <div class="admin-row admin-row-2 report-filter-card" style="margin-bottom:20px;">
     <div class="admin-card">
-      <div style="font-size:0.78rem; color:var(--admin-text-soft); margin-bottom:4px;">Total Booked (paid + pending)</div>
+      <div style="font-size:0.78rem; color:var(--admin-text-soft); margin-bottom:4px;">Total Booked (all dates, paid + pending)</div>
       <div style="font-size:1.6rem; font-weight:800;">KES <?= money($revenue['total_booked']) ?></div>
     </div>
     <div class="admin-card">
-      <div style="font-size:0.78rem; color:var(--admin-text-soft); margin-bottom:4px;">Outstanding Balance</div>
+      <div style="font-size:0.78rem; color:var(--admin-text-soft); margin-bottom:4px;">Outstanding Balance (all dates)</div>
       <div style="font-size:1.6rem; font-weight:800; color:var(--admin-orange);">KES <?= money($revenue['outstanding']) ?></div>
     </div>
   </div>
 
-  <div class="admin-card-title" style="margin-bottom:8px;">By Route</div>
-  <table class="admin-table" style="margin-bottom:22px;">
-    <thead><tr><th>Route</th><th>Passengers</th><th>Collected</th></tr></thead>
-    <tbody>
-      <?php foreach ($revenue['by_route'] as $r): ?>
-        <tr><td><?= e($r['origin']) ?> &rsaquo; <?= e($r['destination']) ?></td><td><?= (int) $r['passengers'] ?></td><td>KES <?= money($r['collected']) ?></td></tr>
-      <?php endforeach; ?>
-    </tbody>
-  </table>
+  <?php endif; ?>
+  <div class="daily-report">
+    <?php (static function (array $data) {
+        extract($data, EXTR_SKIP);
+        require __DIR__.'/daily-sales.php';
+    })($financeDaily); ?>
+    <?php if ($ledger) require __DIR__."/expense-ledger.php"; ?>
+  </div>
 
-  <div class="admin-card-title" style="margin-bottom:8px;">By Payment Method</div>
-  <table class="admin-table">
+  <div class="admin-card-title report-filter-card" style="margin-bottom:8px;">By Payment Method (all dates)</div>
+  <table class="admin-table report-filter-card">
     <thead><tr><th>Method</th><th>Count</th><th>Collected</th></tr></thead>
     <tbody>
       <?php foreach ($revenue['by_method'] as $m): ?>
@@ -142,37 +142,24 @@ $tabs = [
     </tbody>
   </table>
 
-<?php elseif ($tab === 'expenses' && $canSeeRevenue): ?>
-
-  <div class="admin-card" style="margin-bottom:20px;">
-    <div style="font-size:0.78rem; color:var(--admin-text-soft); margin-bottom:4px;">Total Expenses Logged</div>
-    <div style="font-size:1.6rem; font-weight:800; color:var(--admin-red, #d33);">KES <?= money($totalExpenses) ?></div>
-  </div>
-
-  <table class="admin-table" style="margin-bottom:20px;">
-    <thead><tr><th>Date</th><th>Office</th><th>Category</th><th>Description</th><th>Amount</th><th></th></tr></thead>
-    <tbody>
-      <?php foreach ($expenses as $x): ?>
-        <tr>
-          <td><?= e(date('d M Y', strtotime($x['expense_date']))) ?></td>
-          <td><?= e($x['office_name'] ?? '—') ?></td>
-          <td><?= e($x['category']) ?></td>
-          <td><?= e($x['description'] ?: '—') ?></td>
-          <td>KES <?= money($x['amount']) ?></td>
-          <td>
-            <form method="post" action="/admin/expenses/<?= (int) $x['id'] ?>/delete" onsubmit="return confirm('Delete this expense?');">
-              <?= csrf_field() ?>
-              <button type="submit" style="background:none; border:none; padding:0; color:var(--admin-red, #d33); text-decoration:underline; cursor:pointer; font-size:inherit;">Delete</button>
-            </form>
-          </td>
-        </tr>
-      <?php endforeach; ?>
-      <?php if (empty($expenses)): ?>
-        <tr><td colspan="6" style="color:var(--admin-text-soft);">No expenses logged yet.</td></tr>
-      <?php endif; ?>
-    </tbody>
-  </table>
-
+<?php elseif ($tab === 'expenses'): ?>
+  <form class="admin-card report-filter-card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;flex:none" method="get" action="/admin/reports">
+    <input type="hidden" name="tab" value="expenses">
+    <label>From<input type="date" name="from" value="<?= e($fromDate) ?>" required></label>
+    <label>To<input type="date" name="to" value="<?= e($toDate) ?>" required></label>
+    <?php if ($super): ?>
+      <label>Office<select name="office_id">
+        <option value="0">All offices</option>
+        <?php foreach ($officeList as $office): ?>
+          <option value="<?= (int)$office['id'] ?>" <?= $branch===(int)$office['id']?'selected':'' ?>><?= e($office['name']) ?></option>
+        <?php endforeach; ?>
+      </select></label>
+    <?php endif; ?>
+    <button class="admin-btn">View expenses</button>
+    <a href="/admin/reports?tab=expenses&amp;from=<?= date('Y-m-d') ?>">Today</a>
+  </form>
+  <?php require __DIR__.'/expense-ledger.php'; ?>
+  <?php if ($super): ?>
   <div class="admin-card" style="max-width:560px;">
     <div class="admin-card-title" style="margin-bottom:14px;">Log an Expense</div>
     <form method="post" action="/admin/expenses">
@@ -199,7 +186,7 @@ $tabs = [
       <div class="admin-row admin-row-2b">
         <div class="field">
           <label>Amount (KES)</label>
-          <input type="number" step="1" min="0" name="amount" required>
+          <input type="number" step="0.01" min="0.01" name="amount" required>
         </div>
         <div class="field">
           <label>Date</label>
@@ -210,6 +197,7 @@ $tabs = [
     </form>
   </div>
 
+  <?php endif; ?>
 <?php elseif ($tab === 'offices' && ($canSeeRevenue || $canViewOfficeReports)): ?>
 
   <table class="admin-table">
@@ -233,29 +221,47 @@ $tabs = [
 
 <?php elseif ($tab === 'staff' && ($canSeeRevenue || $canViewOfficeReports)): ?>
 
-  <table class="admin-table">
-    <thead><tr><th>Staff / Frontdesk</th><th>Office</th><th>Office Bookings</th><th>Collected</th><th></th></tr></thead>
-    <tbody>
-      <?php foreach ($staffReport as $staff): ?>
-        <tr>
-          <td><?= e($staff['name']) ?></td>
-          <td><?= e($staff['office_name'] ?: 'Not assigned') ?></td>
-          <td><?= (int) $staff['bookings'] ?></td>
-          <td>KES <?= money($staff['collected']) ?></td>
-          <td><a class="admin-btn" style="padding:5px 10px; font-size:0.78rem;" href="/admin/reports?tab=staff&amp;staff_id=<?= (int) $staff['id'] ?>">View sales</a></td>
-        </tr>
-      <?php endforeach; ?>
-      <?php if (empty($staffReport)): ?>
-        <tr><td colspan="5" style="color:var(--admin-text-soft);">No staff report data yet.</td></tr>
-      <?php endif; ?>
-    </tbody>
-  </table>
+  <?php
+    $towns = [];
+    foreach ($staffReport as $staff) {
+        $town = $staff['main_location'] ?: 'Location not set';
+        $key = mb_strtolower($town);
+        $towns[$key]['title'] ??= $town;
+        $towns[$key]['branches'][$staff['branch_id']][] = $staff;
+    }
+  ?>
+  <div class="sales-sheet staff-sheet">
+    <?php foreach ($towns as $town): ?>
+      <section class="sales-location">
+        <h3><?= e($town['title']) ?></h3>
+        <?php foreach ($town['branches'] as $team): ?>
+          <h4><?= e($team[0]['office_name']) ?></h4>
+          <div class="sales-scroll" tabindex="0" role="region" aria-label="<?= e($team[0]['office_name']) ?>">
+            <table>
+              <thead><tr><th scope="col">Staff / Frontdesk</th><th scope="col">Office Bookings</th><th scope="col">Collected</th><th scope="col">Details</th></tr></thead>
+              <tbody>
+                <?php foreach ($team as $staff): ?>
+                  <tr>
+                    <th scope="row"><?= e($staff['name']) ?></th>
+                    <td><?= (int)$staff['bookings'] ?></td>
+                    <td>KES <?= money($staff['collected']) ?></td>
+                    <td><a href="/admin/reports?tab=staff&amp;staff_id=<?= (int)$staff['id'] ?>">View sales</a></td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endforeach; ?>
+      </section>
+    <?php endforeach; ?>
+    <?php if (!$towns): ?><p class="sales-empty">No staff report data yet.</p><?php endif; ?>
+  </div>
 
   <?php if (!empty($selectedStaff)): ?>
     <div class="admin-card" style="margin-top:16px;">
       <div class="admin-card-title" style="margin-bottom:12px;">
         <?= e($selectedStaff['name']) ?> — Individual Sales
-        <span style="font-weight:400; color:var(--admin-text-soft);">(<?= e($selectedStaff['office_name'] ?: 'No office') ?>)</span>
+        <span style="font-weight:400; color:var(--admin-text-soft);">(<?= e(($selectedStaff['main_location'] ?: 'Location not set').' · '.($selectedStaff['office_name'] ?: 'No office')) ?>)</span>
       </div>
       <table class="admin-table">
         <thead><tr><th>Passenger</th><th>Route</th><th>Travel Date</th><th>Seat</th><th>Amount</th><th>Paid</th><th>Status</th></tr></thead>
@@ -320,90 +326,8 @@ $tabs = [
 
 <?php elseif ($tab === 'daily' && ($canSeeRevenue || $canViewOfficeReports)): ?>
 
-  <div class="admin-card report-filter-card" style="margin-bottom:16px;">
-    <form method="get" action="/admin/reports" class="report-filter-form">
-      <input type="hidden" name="tab" value="daily">
-      <div class="field"><label>From Date</label><input type="date" name="from" value="<?= e($fromDate) ?>"></div>
-      <div class="field"><label>To Date</label><input type="date" name="to" value="<?= e($toDate) ?>"></div>
-      <?php if ($canSeeRevenue): ?>
-        <div class="field"><label>Select staff</label>
-          <select name="staff_id_report">
-            <option value="0">All frontdesk users</option>
-            <?php foreach ($staffReport as $staff): ?>
-              <option value="<?= (int) $staff['id'] ?>" <?= (int) ($reportStaffId ?? 0) === (int) $staff['id'] ? 'selected' : '' ?>><?= e($staff['name']) ?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-      <?php endif; ?>
-      <button type="submit" class="admin-btn">Search</button>
-      <a class="admin-logout" style="width:auto;" href="/admin/reports/daily.csv?from=<?= e($fromDate) ?>&amp;to=<?= e($toDate) ?>&amp;staff_id=<?= (int) ($reportStaffId ?? 0) ?>&amp;office_id=<?= (int) ($reportOfficeId ?? 0) ?>">Export CSV</a>
-      <button type="button" class="admin-logout" style="width:auto;" onclick="window.print()">Print</button>
-    </form>
-  </div>
-
-  <div class="report-print-heading">
-    <strong>Daily User Sales Report</strong>
-    <span>Printed by: <?= e($_SESSION['admin_name'] ?? 'Admin') ?> &middot; <?= e(date('d M Y', strtotime($fromDate))) ?> to <?= e(date('d M Y', strtotime($toDate))) ?></span>
-  </div>
-  <div class="daily-sales-grid" style="margin-bottom:14px;">
-    <table class="admin-table report-matrix">
-      <thead><tr><th>Office</th><th>Nairobi</th><th>Marsabit</th><th>Biashara Street</th><th>Online</th><th>Total Sales</th></tr></thead>
-      <tbody>
-        <?php $officeGrand=0; foreach ($officeCategoryTotals as $officeTotal): ?>
-          <?php
-            $nairobi = $officeTotal['categories']['nairobi'];
-            $marsabit = $officeTotal['categories']['marsabit'];
-            $biashara = $officeTotal['categories']['biashara'];
-            $online = $officeTotal['categories']['online'];
-            $nairobiTotal = $nairobi['ticket_sales'] + $nairobi['parcel_sales'];
-            $marsabitTotal = $marsabit['ticket_sales'] + $marsabit['parcel_sales'];
-            $biasharaTotal = $biashara['ticket_sales'] + $biashara['parcel_sales'];
-            $onlineTotal = $online['ticket_sales'] + $online['parcel_sales'];
-            $officeTotalValue = $nairobiTotal + $marsabitTotal + $biasharaTotal + $onlineTotal;
-            $officeGrand += $officeTotalValue;
-          ?>
-          <tr>
-            <td><strong><?= e($officeTotal['name']) ?></strong></td>
-            <td>KES <?= money($nairobiTotal) ?></td>
-            <td>KES <?= money($marsabitTotal) ?></td>
-            <td>KES <?= money($biasharaTotal) ?></td>
-            <td>KES <?= money($onlineTotal) ?></td>
-            <td><strong>KES <?= money($officeTotalValue) ?></strong></td>
-          </tr>
-        <?php endforeach; ?>
-        <?php if (empty($officeCategoryTotals)): ?>
-          <tr><td colspan="6" style="color:var(--admin-text-soft);">No office sales found.</td></tr>
-        <?php endif; ?>
-      </tbody>
-      <tfoot><tr><th colspan="5">Grand Total</th><th>KES <?= money($officeGrand) ?></th></tr></tfoot>
-    </table>
-  </div>
-  <div class="daily-sales-grid">
-    <table class="admin-table report-matrix">
-      <thead>
-        <tr><th>User</th><th>Office</th><th>Ticket Sales</th><th>Ticket Count</th><th>Parcel Sales</th><th>Parcel Count</th><th>Grand Total</th></tr>
-      </thead>
-      <tbody>
-        <?php $ticketGrand=0; $parcelGrand=0; $ticketCount=0; $parcelCount=0; foreach ($dailyStaffSales as $row): ?>
-          <?php $ticketGrand += $row['ticket_sales']; $parcelGrand += $row['parcel_sales']; $ticketCount += $row['ticket_count']; $parcelCount += $row['parcel_count']; ?>
-          <tr>
-            <td><strong><?= e($row['name']) ?></strong></td>
-            <td><?= e($row['office_name']) ?></td>
-            <td>KES <?= money($row['ticket_sales']) ?></td>
-            <td><?= (int) $row['ticket_count'] ?></td>
-            <td>KES <?= money($row['parcel_sales']) ?></td>
-            <td><?= (int) $row['parcel_count'] ?></td>
-            <td><strong>KES <?= money($row['ticket_sales'] + $row['parcel_sales']) ?></strong></td>
-          </tr>
-        <?php endforeach; ?>
-        <?php if (empty($dailyStaffSales)): ?>
-          <tr><td colspan="7" style="color:var(--admin-text-soft);">No staff sales found for this date range.</td></tr>
-        <?php endif; ?>
-      </tbody>
-      <tfoot>
-        <tr><th colspan="2">Totals</th><th>KES <?= money($ticketGrand) ?></th><th><?= $ticketCount ?></th><th>KES <?= money($parcelGrand) ?></th><th><?= $parcelCount ?></th><th>KES <?= money($ticketGrand + $parcelGrand) ?></th></tr>
-      </tfoot>
-    </table>
+  <div class="daily-report" style="flex:0 0 auto; min-width:0">
+    <?php require __DIR__ . '/daily-sales.php'; ?>
   </div>
 
 <?php elseif ($tab === 'parcels_manifest' && ($canSeeRevenue || $canViewOfficeReports)): ?>
@@ -468,82 +392,65 @@ $tabs = [
     </table>
   </div>
 
-<?php elseif ($tab === 'sales_collection' && in_array($_SESSION['admin_account_type'] ?? '', ['manager','admin','superadmin'], true)): ?>
-
-  <div class="admin-card">
-    <div class="admin-card-title" style="margin-bottom:12px;">Frontdesk Sales Collection</div>
-    <?php
-      $confirmationByStaffDate = [];
-      foreach ($salesConfirmations as $confirmation) {
-        $confirmationByStaffDate[(int) $confirmation['staff_id'] . ':' . $confirmation['sale_date']] = $confirmation;
-      }
-    ?>
-    <?php if (empty($dailyStaffSales) && empty($salesConfirmations)): ?>
-      <p style="color:var(--admin-text-soft);">No frontdesk sales to collect.</p>
-    <?php else: ?>
-      <div style="overflow-x:auto;">
-        <table class="admin-table report-matrix">
-          <thead><tr><th>Date</th><th>Frontdesk</th><th>Office</th><th>Ticket Sales</th><th>Parcel Sales</th><th>Total Sales</th><th>Confirmation</th><th>Status</th><th></th></tr></thead>
-          <tbody>
-            <?php foreach ($dailyStaffSales as $liveRow): ?>
-              <?php
-                $saleDate = $toDate;
-                $key = (int) $liveRow['staff_id'] . ':' . $saleDate;
-                $confirmation = $confirmationByStaffDate[$key] ?? null;
-                $grand = $liveRow['ticket_sales'] + $liveRow['parcel_sales'];
-              ?>
-              <?php if ($grand <= 0) continue; ?>
-              <tr>
-                <td><?= e(date('d M Y', strtotime($saleDate))) ?></td>
-                <td><strong><?= e($liveRow['name']) ?></strong></td>
-                <td><?= e($liveRow['office_name']) ?></td>
-                <td>KES <?= money($liveRow['ticket_sales']) ?></td>
-                <td>KES <?= money($liveRow['parcel_sales']) ?></td>
-                <td><strong>KES <?= money($grand) ?></strong></td>
-                <td><?= $confirmation ? '<span style="color:var(--admin-green); font-weight:700;">Confirmed</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Not confirmed</span>' ?></td>
-                <td><?= $confirmation && $confirmation['status'] === 'collected' ? '<span style="color:var(--admin-green); font-weight:700;">Collected</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Awaiting Collection</span>' ?></td>
-                <td>
-                  <?php if (!$confirmation || $confirmation['status'] !== 'collected'): ?>
-                    <form method="post" action="/admin/reports/sales/staff/<?= (int) $liveRow['staff_id'] ?>/collect" onsubmit="return confirm('Collect KES <?= money($grand) ?> from <?= e($liveRow['name']) ?>?');">
-                      <?= csrf_field() ?>
-                      <input type="hidden" name="sale_date" value="<?= e($saleDate) ?>">
-                      <button type="submit" class="admin-btn" style="padding:5px 10px;">Collect Payment</button>
-                    </form>
-                  <?php endif; ?>
-                </td>
-              </tr>
-            <?php endforeach; ?>
-            <?php foreach ($salesConfirmations as $confirmation): ?>
-              <?php
-                $alreadyShown = false;
-                foreach ($dailyStaffSales as $liveRow) {
-                  if ((int) $liveRow['staff_id'] === (int) $confirmation['staff_id'] && $toDate === $confirmation['sale_date']) $alreadyShown = true;
-                }
-                if ($alreadyShown) continue;
-              ?>
-              <tr>
-                <td><?= e(date('d M Y', strtotime($confirmation['sale_date']))) ?></td>
-                <td><?= e($confirmation['staff_name']) ?></td>
-                <td><?= e($confirmation['office_name'] ?: 'Not assigned') ?></td>
-                <td>KES <?= money($confirmation['ticket_sales']) ?></td>
-                <td>KES <?= money($confirmation['parcel_sales']) ?></td>
-                <td><strong>KES <?= money($confirmation['grand_total']) ?></strong></td>
-                <td><?= $confirmation['status'] === 'collected' ? '<span style="color:var(--admin-green); font-weight:700;">Collected</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Awaiting Collection</span>' ?></td>
-                <td><?= e($confirmation['collected_by_name'] ?: '—') ?></td>
-                <td>
-                  <?php if ($confirmation['status'] === 'pending_collection'): ?>
-                    <form method="post" action="/admin/reports/sales/<?= (int) $confirmation['id'] ?>/collect" onsubmit="return confirm('Confirm that KES <?= money($confirmation['grand_total']) ?> was collected?');">
-                      <?= csrf_field() ?>
-                      <button type="submit" class="admin-btn" style="padding:5px 10px;">Collect Payment</button>
-                    </form>
-                  <?php endif; ?>
-                </td>
-              </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-      </div>
-    <?php endif; ?>
+<?php elseif ($tab === 'sales_collection'): ?>
+  <form class="admin-card report-filter-card" method="get" action="/admin/reports" style="flex:none">
+    <input type="hidden" name="tab" value="sales_collection">
+    <label>Collection date <input required type="date" name="sale_date" value="<?= e($toDate) ?>" max="<?= date('Y-m-d') ?>"></label>
+    <button class="admin-btn">View day</button>
+  </form>
+  <?php require __DIR__.'/expense-ledger.php'; ?>
+  <div class="sales-sheet">
+    <div style="padding:16px">
+      <h2>Front desk collection · <?= e($toDate) ?></h2>
+      <p>Review each seller’s expenses first. Only approved front desk expenses reduce the amount to collect.</p>
+    </div>
+    <div class="sales-scroll">
+      <table style="table-layout:auto">
+        <thead><tr><th>Front desk</th><th>Office</th><th>Tickets</th><th>Parcels</th><th>Extra sales</th><th>Gross</th><th>Expenses</th><th>Net (KES)</th><th>Collection</th></tr></thead>
+        <tbody>
+        <?php
+          $confirmations = array_column($salesConfirmations,null,'staff_id');
+          $shown = false;
+          foreach ($dailyStaffSales as $sale):
+            $id = (int)$sale['staff_id'];
+            $confirmation = $confirmations[$id] ?? null;
+            $closed = ($confirmation['status'] ?? '')==='collected';
+            $costs = $ledger['desk'][$sale['office_id']][$id] ?? [];
+            if (!$closed && !$sale['grand_total'] && !$costs) continue;
+            $shown = true;
+            $gross = $closed ? $confirmation['grand_total'] : $sale['grand_total'];
+            $deduction = $closed ? $confirmation['approved_expenses'] : ($costs['approved'] ?? 0)/100;
+            $net = $closed ? ($confirmation['net_collected'] ?? $gross) : round($gross-$deduction,2);
+            $tickets = $closed ? $confirmation['ticket_sales'] : $sale['ticket_sales'];
+            $parcels = $closed ? $confirmation['parcel_sales'] : $sale['parcel_sales'];
+        ?>
+          <tr>
+            <th scope="row"><?= e($sale['name']) ?></th><td><?= e($sale['office_name']) ?></td>
+            <td><?= number_format($tickets,2) ?></td><td><?= number_format($parcels,2) ?></td>
+            <td><?= number_format($gross-$tickets-$parcels,2) ?></td><td><?= number_format($gross,2) ?></td>
+            <td style="color:#b91c1c"><?= number_format($deduction,2) ?></td>
+            <td><strong><?= number_format($net,2) ?></strong></td>
+            <td>
+              <?php if ($closed): ?>
+                Collected by <?= e($confirmation['collected_by_name'] ?? 'Unknown') ?><br><?= e($confirmation['collected_at']) ?>
+              <?php elseif (!empty($costs['pending'])): ?>Review expenses
+              <?php elseif ($net<0): ?>Expenses exceed sales
+              <?php elseif (!$gross): ?>No sales
+              <?php else: ?>
+                <?= $confirmation ? 'Confirmed' : 'Unconfirmed' ?>
+                <form method="post" action="/admin/reports/sales/staff/<?= $id ?>/collect" onsubmit="return confirm('Collect KES <?= number_format($net,2) ?>?')">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="sale_date" value="<?= e($toDate) ?>">
+                  <input type="hidden" name="net_cents" value="<?= (int)round($net*100) ?>">
+                  <button class="admin-btn">Collect payment</button>
+                </form>
+              <?php endif; ?>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+        <?php if (!$shown): ?><tr><td colspan="9">No front desk sales for this day.</td></tr><?php endif; ?>
+        </tbody>
+      </table>
+    </div>
   </div>
-
 <?php endif; ?>

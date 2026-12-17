@@ -4,7 +4,7 @@ $stop = $stop ?? null;
 $locked = $locked ?? [];
 $reserved = $reserved ?? [];
 $fareDestinations = $fareDestinations ?? [];
-$fare = $stop['price'] ?? (float) $trip['price'];
+$fare = $segment['price'];
 ?>
 <div class="bk-seatpage">
   <div class="bk-seatcard">
@@ -48,18 +48,20 @@ $fare = $stop['price'] ?? (float) $trip['price'];
 
       <form method="post" action="/book/<?= (int) $trip['id'] ?>/seats" id="bkSeatForm">
         <?= csrf_field() ?>
-        <?php if ($stop): ?><input type="hidden" name="stop_office" value="<?= e($stop['name']) ?>"><?php endif; ?>
-        <div class="bk-field" style="margin-bottom:12px;">
-          <label>Fare destination</label>
-          <select name="fare_destination" id="bkFareDestination">
-            <?php foreach ($fareDestinations as $destination): ?>
-              <?php $value = $destination['type'] === 'direct' ? 'direct' : ($destination['type'] === 'point' ? 'point_' . (int) $destination['id'] : 'office_' . (int) $destination['id']); ?>
-              <option value="<?= e($value) ?>" data-price="<?= (float) $destination['price'] ?>">
-                <?= e($destination['name']) ?> — KES <?= money($destination['price']) ?>
-              </option>
-            <?php endforeach; ?>
-          </select>
-        </div>
+        <?php foreach (['pickup_key'=>'Pickup','fare_destination'=>'Drop-off'] as $field=>$label):
+          $boarding = $field === 'pickup_key'; ?>
+          <div class="bk-field" style="margin-bottom:12px;">
+            <label><?= $label ?></label>
+            <select name="<?= $field ?>" id="<?= $boarding ? 'bkPickup' : 'bkFareDestination' ?>">
+              <option value="direct" data-price="<?= (float)$trip['price'] ?>"><?= e($boarding ? $trip['origin'] : $trip['destination']) ?></option>
+              <?php foreach ($fareDestinations as $key=>$item): ?>
+                <option value="<?= e($key) ?>" data-price="<?= $item['price'] ?>" <?= ($boarding ? $pickup : $drop) === $key ? 'selected' : '' ?>>
+                  <?= e($item['name']) ?> · KES <?= money($item['price']) ?>
+                </option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+        <?php endforeach; ?>
         <div id="bkSeatInputs"></div>
         <button type="submit" class="btn btn-accent btn-block" id="bkContinueBtn" disabled>Continue</button>
       </form>
@@ -67,5 +69,19 @@ $fare = $stop['price'] ?? (float) $trip['price'];
   </div>
 </div>
 
-<script>window.BK_FARE = <?= (float) $fare ?>;</script>
+<script>
+window.BK_FARE = <?= (float) $fare ?>;
+(() => {
+  const pickup = document.getElementById('bkPickup');
+  const drop = document.getElementById('bkFareDestination');
+  function update() {
+    [...drop.options].forEach((o,i) => o.disabled = i > 0 && i <= pickup.selectedIndex);
+    if (drop.selectedOptions[0].disabled) drop.selectedIndex = 0;
+    drop.options[0].dataset.price = pickup.selectedOptions[0].dataset.price;
+    drop.dispatchEvent(new Event('change'));
+  }
+  pickup.onchange = update;
+  update();
+})();
+</script>
 <script src="/assets/js/public/booking.js?v=<?= asset_version('js/public/booking.js') ?>"></script>

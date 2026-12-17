@@ -23,9 +23,9 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
 }
 </script>
+<script defer src="/assets/js/app.js?v=<?= asset_version('js/app.js') ?>"></script>
 </head>
 <body class="admin-body admin-auth-body">
 <?= $content ?>
-<script src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 </body>
 </html>

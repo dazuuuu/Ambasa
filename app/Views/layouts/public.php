@@ -41,20 +41,21 @@ if ($canonicalUrl === 'https://ambasaliners.com') {
 <link rel="apple-touch-icon" href="/assets/img/icons/icon-180.png">
 <link rel="stylesheet" href="/assets/css/public.css?v=<?= asset_version('css/public.css') ?>">
 <link rel="stylesheet" href="/assets/css/seatbus.css?v=<?= asset_version('css/seatbus.css') ?>">
+<?php if ($activePage === 'home'): ?>
+<link rel="preload" href="<?= e($hero['image_path'] ?? \App\Services\Website::HERO) ?>" as="image" fetchpriority="high">
+<?php endif; ?>
+<script defer src="/assets/js/app.js?v=<?= asset_version('js/app.js') ?>"></script>
+<script defer src="/assets/js/shared/nav.js?v=<?= asset_version('js/shared/nav.js') ?>"></script>
+<script defer src="/assets/js/shared/reveal.js?v=<?= asset_version('js/shared/reveal.js') ?>"></script>
 </head>
 <body>
 
-<?= component('public/shared/loader') ?>
 <?= component('public/shared/nav', ['activePage' => $activePage]) ?>
 
 <?= $content ?>
 
 <?= component('public/shared/footer') ?>
 
-<script src="/assets/js/shared/nav.js?v=<?= asset_version('js/shared/nav.js') ?>"></script>
-<script src="/assets/js/shared/reveal.js?v=<?= asset_version('js/shared/reveal.js') ?>"></script>
-<script src="/assets/js/shared/loader.js?v=<?= asset_version('js/shared/loader.js') ?>"></script>
-<script src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 <?php if ($activePage === 'destinations'): ?>
 <script src="/assets/js/public/destinations.js?v=<?= asset_version('js/public/destinations.js') ?>"></script>
 <?php endif; ?>

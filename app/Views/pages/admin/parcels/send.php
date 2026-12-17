@@ -20,14 +20,12 @@
         <?php foreach ($routes as $r): ?>
           <option value="<?= (int) $r['id'] ?>"
                   data-origin="<?= e($r['origin']) ?>" data-destination="<?= e($r['destination']) ?>"
-                  data-origin-office="<?= (int) $r['office_id'] ?>" data-destination-office="<?= (int) ($r['arrival_office_id'] ?? 0) ?>">
-            <?= e($r['origin']) ?> &rsaquo; <?= e($r['destination']) ?> (<?= e($r['office_name']) ?><?= $r['arrival_office_name'] ? ' &rsaquo; ' . e($r['arrival_office_name']) : '' ?>)
+                  <?= (int)($old['route_select'] ?? 0) === (int)$r['id'] ? 'selected' : '' ?>
+                  data-price="<?= (float)$r['price'] ?>" data-stops="<?= e(json_encode(array_values($r['stops']))) ?>">
+            <?= e($r['origin']) ?> → <?= e($r['destination']) ?> · <?= e(substr($r['departure_time'],0,5)) ?>
           </option>
         <?php endforeach; ?>
       </select>
-      <input type="hidden" name="origin" id="originField">
-      <input type="hidden" name="destination" id="destinationField">
-      <input type="hidden" name="origin_office_id" id="originOfficeField">
     </div>
 
     <div class="field" style="margin-bottom:16px;">
@@ -36,13 +34,10 @@
     </div>
 
     <div class="field" style="margin-bottom:16px;">
-      <label>Drop-off office (where recipient collects it)</label>
-      <select name="destination_office_id" id="destinationOfficeField" required>
-        <option value="">Select office</option>
-        <?php foreach ($offices as $office): ?>
-          <option value="<?= (int) $office['id'] ?>"><?= e($office['name']) ?></option>
-        <?php endforeach; ?>
-      </select>
+      <label>Pickup office</label>
+      <select name="pickup_key" required data-old="<?= e($old['pickup_key'] ?? '') ?>"></select>
+      <label>Collection office</label>
+      <select name="dropoff_key" required data-old="<?= e($old['dropoff_key'] ?? '') ?>"></select>
     </div>
 
     <div class="admin-card-title" style="margin:20px 0 14px;">Parcel</div>
@@ -70,8 +65,8 @@
         <input type="text" name="packaging_other">
       </div>
       <div class="field" id="costField">
-        <label>Sending cost (KES)</label>
-        <input type="number" step="1" min="0" name="cost" value="<?= old($old, 'cost') ?>" required>
+        <label>Sending cost (KES, adjustable)</label>
+        <input type="number" step="0.01" min="0.01" name="cost" value="<?= old($old, 'cost') ?>" required>
       </div>
     </div>
 
@@ -130,16 +125,40 @@
 </div>
 
 <script>
-document.getElementById('routeSelect').addEventListener('change', function () {
-  const opt = this.options[this.selectedIndex];
-  document.getElementById('originField').value = opt.dataset.origin || '';
-  document.getElementById('destinationField').value = opt.dataset.destination || '';
-  document.getElementById('originOfficeField').value = opt.dataset.originOffice || '';
-  const destOfficeSelect = document.getElementById('destinationOfficeField');
-  if (opt.dataset.destinationOffice) {
-    destOfficeSelect.value = opt.dataset.destinationOffice;
+(() => {
+  const route = document.getElementById('routeSelect');
+  const {pickup_key: pickup, dropoff_key: drop, cost} = route.form.elements;
+  function price() {
+    const selected = drop.selectedIndex > 0 ? drop : pickup;
+    cost.value = selected.selectedOptions[0]?.dataset.price || '';
   }
-});
+  function filterStops() {
+    [...drop.options].forEach((option,i) => option.disabled = i > 0 && i <= pickup.selectedIndex);
+    if (drop.selectedOptions[0]?.disabled) drop.selectedIndex = 0;
+  }
+  function populate(initial) {
+    const data = route.selectedOptions[0].dataset;
+    for (const select of [pickup,drop]) {
+      select.replaceChildren();
+      if (!route.value) continue;
+      const endpoint = select === pickup ? data.origin : data.destination;
+      for (const stop of [{key:'direct', name:endpoint, price:data.price}, ...JSON.parse(data.stops)]) {
+        if (stop.office_id === null) continue;
+        const option = new Option(stop.name + ' · KES ' + Number(stop.price).toLocaleString(), stop.key);
+        option.dataset.price = stop.price;
+        select.add(option);
+      }
+      if (initial && select.dataset.old) select.value = select.dataset.old;
+      if (select.selectedIndex < 0) select.selectedIndex = 0;
+    }
+    filterStops();
+    if (!initial || !cost.value) price();
+  }
+  route.onchange = () => populate(false);
+  pickup.onchange = () => { filterStops(); price(); };
+  drop.onchange = price;
+  populate(true);
+})();
 
 document.getElementById('packagingSelect').addEventListener('change', function () {
   document.getElementById('packagingOtherField').style.display = this.value === 'other' ? 'block' : 'none';
