@@ -66,27 +66,5 @@ if ('serviceWorker' in navigator) {
   </div>
 </div>
 <script src="/assets/js/admin/shell.js?v=<?= asset_version('js/admin/shell.js') ?>"></script>
-<div id="notifToastStack" style="position:fixed; top:16px; right:16px; z-index:9999; display:flex; flex-direction:column; gap:8px;"></div>
-<script>
-(function () {
-  function poll() {
-    fetch('/admin/notifications/poll', { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        (data.items || []).forEach(function (n) {
-          var el = document.createElement('div');
-          el.style.cssText = 'background:#1a1d2e; color:#fff; padding:12px 16px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.25); max-width:320px; font-size:0.86rem;';
-          el.innerHTML = '<b>' + n.from.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) + '</b><br>' +
-            n.message.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; });
-          document.getElementById('notifToastStack').appendChild(el);
-          setTimeout(function () { el.remove(); }, 8000);
-        });
-      })
-      .catch(function () {});
-  }
-  poll();
-  setInterval(poll, 15000);
-})();
-</script>
 </body>
 </html>

@@ -23,12 +23,7 @@ $isSuperadmin = ($_SESSION['admin_role'] ?? 'admin') === 'superadmin';
       </div>
       <div class="field" style="margin:0;">
         <label for="town">Main location (town or city)</label>
-        <input id="town" name="main_location" list="towns" required maxlength="100" placeholder="e.g. Moyale" value="<?= e($office['main_location'] ?? '') ?>">
-        <datalist id="towns">
-          <?php foreach ($towns as $town): ?>
-            <option value="<?= e($town) ?>"></option>
-          <?php endforeach; ?>
-        </datalist>
+        <?= component('admin/shared/location-select', ['towns'=>$towns, 'selected'=>$office['main_location']]) ?>
       </div>
       <div class="field">
         <label>Street / landmark</label>

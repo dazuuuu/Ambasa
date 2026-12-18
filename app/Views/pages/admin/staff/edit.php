@@ -118,9 +118,7 @@ foreach ($professions as $p) {
       <label>Office</label>
       <select name="office_id">
         <option value="">— No office —</option>
-        <?php foreach ($offices as $office): ?>
-          <option value="<?= (int) $office['id'] ?>" <?= (int) $person['office_id'] === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
-        <?php endforeach; ?>
+        <?= office_options($offices, (int)$person['office_id']) ?>
       </select>
     </div>
 

@@ -74,9 +74,9 @@ $hasOwnOffice = $hasOwnOffice ?? false;
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= e(date('d M Y', strtotime($t['travel_date']))) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= e(date('H:i', strtotime($t['departure_time']))) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);">KES <?= money($t['price']) ?></td>
-            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= (int) $t['seats_taken'] ?>/49</td>
+            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= (int) $t['seats_taken'] ?>/<?= (int) $t['total_seats'] ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-align:right; white-space:nowrap;">
-              <a href="/admin/bookings/trip/<?= (int) $t['id'] ?>#walkinForm" class="admin-btn" style="padding:6px 14px;">Book</a>
+              <a href="/admin/bookings/trip/<?= (int) $t['id'] ?>#seatMap" class="admin-btn" style="padding:6px 14px;">Book</a>
               <a href="/admin/travel-list?trip_id=<?= (int) $t['id'] ?>" class="admin-logout" style="width:auto; padding:6px 14px; text-decoration:none;">Travel List</a>
               <?php if ($canAssignBus): ?>
                 <button type="button" class="admin-logout" style="width:auto; padding:6px 10px;" onclick="document.getElementById('tripAssignBus<?= (int) $t['id'] ?>').style.display='table-row';">Assign Bus</button>

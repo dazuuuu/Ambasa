@@ -17,8 +17,11 @@ final class UserSales
         'banking' => 'Expected Banking',
     ];
 
-    public static function report(PDO $pdo, string $from, string $to, int $staff, int $office, bool $onlineOnly = false): array
+    public static function report(PDO $pdo, string $from, string $to, int $staff, int $office, bool $onlineOnly = false, bool $withHistory = false): array
     {
+        $tickets = RecordCleanup::TICKETS;
+        $history = $withHistory && !$onlineOnly ? RecordCleanup::personalHistory($pdo,$from,$to,$staff,$office) : [];
+        $priorUsers = $history ? ' OR u.id IN ('.implode(',',array_map('intval',array_keys($history))).')' : '';
         // Aggregate each source separately so a ticket and a parcel never multiply each other.
         $stmt = $pdo->prepare("
             SELECT u.id, u.name, u.account_type, u.office_id, o.name office, o.main_location,
@@ -31,7 +34,7 @@ final class UserSales
                 SELECT created_by, SUM(amount_paid) tickets,
                        SUM(IF(payment_method='mpesa',amount_paid,0)) ticket_mpesa,
                        SUM(IF(payment_method='cash',amount_paid,0)) cash
-                FROM trip_passengers WHERE channel='office' AND payment_status != 'failed'
+                FROM $tickets sales WHERE channel='office' AND payment_status != 'failed'
                   AND created_at BETWEEN ? AND ? GROUP BY created_by
             ) t ON t.created_by = u.id
             LEFT JOIN (
@@ -57,7 +60,7 @@ final class UserSales
                 FROM extra_sales WHERE created_at BETWEEN ? AND ? GROUP BY seller_id
             ) a ON a.seller_id=u.id
             WHERE (? = 0 OR u.id = ?) AND (? = 0 OR u.office_id = ?)
-              AND (u.account_type='frontdesk' OR (u.account_type='conductor' AND ?=u.id) OR t.tickets > 0 OR p.parcels > 0 OR x.transfers > 0 OR a.extras > 0)
+              AND (u.account_type='frontdesk' OR (u.account_type='conductor' AND ?=u.id) OR t.tickets > 0 OR p.parcels > 0 OR x.transfers > 0 OR a.extras > 0 $priorUsers)
             ORDER BY o.main_location, o.name, u.name");
         $dates = [$from.' 00:00:00', $to.' 23:59:59'];
         $stmt->execute([...$dates, ...$dates, ...$dates, ...$dates, $staff, $staff, $office, $office, $staff]);
@@ -66,8 +69,8 @@ final class UserSales
         if (!$onlineOnly) {
             if (!$staff) {
                 $branches = $pdo->prepare('SELECT id, name, main_location FROM offices
-                    WHERE (is_major=1 OR id=?) AND (?=0 OR id=?)');
-                $branches->execute([$office, $office, $office]);
+                    WHERE ?=0 OR id=? ORDER BY main_location, name, id');
+                $branches->execute([$office, $office]);
                 foreach ($branches as $branch) {
                     $id = $branch['id'];
                     $groups[$id] = [];
@@ -77,6 +80,9 @@ final class UserSales
             foreach ($stmt as $row) {
                 $id = (int)$row['office_id'];
                 $headings[$id] = [$row['main_location'] ?: 'Location not set', $row['office'] ?: 'Unassigned'];
+                foreach ($history[$row['id']] ?? [] as $column => $value) {
+                    $row[$column] = ($row[$column] ?? 0) + $value;
+                }
                 $groups[$id][] = $row;
             }
             uasort($headings, static fn($a,$b) => strcasecmp($a[0],$b[0]) ?: strnatcasecmp($a[1],$b[1]));
@@ -85,7 +91,7 @@ final class UserSales
             $online = $pdo->prepare("SELECT 'Website' name, SUM(p.amount_paid) tickets,
                     SUM(IF(p.payment_method='mpesa',p.amount_paid,0)) ticket_mpesa,
                     SUM(IF(p.payment_method='cash',p.amount_paid,0)) cash
-                FROM trip_passengers p JOIN trips t ON t.id=p.trip_id
+                FROM $tickets p JOIN trips t ON t.id=p.trip_id
                 WHERE p.channel='online' AND p.payment_status != 'failed'
                   AND p.created_at BETWEEN ? AND ? AND (? = 0 OR t.office_id = ?)");
             $online->execute([...$dates, $office, $office]);

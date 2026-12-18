@@ -24,7 +24,10 @@ $websiteEditor = function ($request) use ($requireAdminTier) {
             return;
         }
         try {
-            if ($request->input('action') === 'delete') {
+            if ($kind === 'home' && $request->input('action') === 'logo') {
+                Website::saveLogo($_FILES['logo'] ?? null, isset($request->body['restore_logo']));
+                $_SESSION['flash_success'] = 'Website logo updated.';
+            } elseif ($request->input('action') === 'delete') {
                 if (!$entry) throw new DomainException('Select a saved item.');
                 Website::delete($entry);
                 $_SESSION['flash_success'] = 'Item deleted.';

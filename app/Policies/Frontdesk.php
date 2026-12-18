@@ -26,7 +26,8 @@ final class Frontdesk
     public static function allows(PDO $db, string $path, int $seller, int $office): bool
     {
         if ($seller <= 0) return false;
-        if ($path === '/admin/find-code') return true;
+        if (in_array($path,['/admin/find-code','/admin/notifications','/admin/notifications/poll',
+            '/admin/notifications/delete','/admin/profile','/admin/profile/photo'],true)) return true;
         if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
             if (in_array($path, ['/admin/conductor','/admin/conductor/trips','/admin/dashboard',
                 '/admin/reports','/admin/reports/daily.csv','/admin/parcels','/admin/preview/exit'],true)) return true;
@@ -49,7 +50,7 @@ final class Frontdesk
         ], true)) return true;
 
         if (in_array($path, ['/admin/parcels/receive', '/admin/parcels/waiting'], true)) return $office > 0;
-        if (preg_match('~^/admin/bookings/trip/[0-9]+(?:/add)?$~D', $path)) return true;
+        if (preg_match('~^/admin/bookings/trip/[0-9]+(?:/(?:add|lock-seats))?$~D', $path)) return true;
 
         if (preg_match('~^/admin/(?:receipt/ticket/([0-9]+)|bookings/passenger/([0-9]+)/(?:transfer|notify|collect-payment))$~D', $path, $m)) {
             $query = $db->prepare("SELECT 1 FROM trip_passengers WHERE id=? AND created_by=? AND channel='office'");

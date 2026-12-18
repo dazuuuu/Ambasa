@@ -150,9 +150,7 @@ $tabs = [
     <?php if ($super): ?>
       <label>Office<select name="office_id">
         <option value="0">All offices</option>
-        <?php foreach ($officeList as $office): ?>
-          <option value="<?= (int)$office['id'] ?>" <?= $branch===(int)$office['id']?'selected':'' ?>><?= e($office['name']) ?></option>
-        <?php endforeach; ?>
+        <?= office_options($officeList, (int)$branch) ?>
       </select></label>
     <?php endif; ?>
     <button class="admin-btn">View expenses</button>
@@ -169,9 +167,7 @@ $tabs = [
           <label>Office</label>
           <select name="office_id">
             <option value="">— General —</option>
-            <?php foreach ($officeList as $office): ?>
-              <option value="<?= (int) $office['id'] ?>"><?= e($office['name']) ?></option>
-            <?php endforeach; ?>
+            <?= office_options($officeList, null) ?>
           </select>
         </div>
         <div class="field">
@@ -203,14 +199,18 @@ $tabs = [
   <table class="admin-table">
     <thead><tr><th>Office</th><th>Passengers</th><th>Collected</th><th>Expenses</th><th>Net</th><th></th></tr></thead>
     <tbody>
-      <?php foreach ($offices as $o): ?>
+      <?php $previousTown=null; foreach ($offices as $o):
+          $town=$o['main_location'] ?: 'Location not set';
+          if ($previousTown !== $town): ?>
+        <tr><th colspan="6" style="text-align:left;background:var(--admin-panel-alt)"><?= e($town) ?></th></tr>
+        <?php endif; $previousTown=$town; ?>
         <tr>
           <td><?= e($o['office_name']) ?></td>
           <td><?= (int) $o['passengers'] ?></td>
           <td>KES <?= money($o['collected']) ?></td>
           <td>KES <?= money($o['expenses']) ?></td>
           <td>KES <?= money($o['collected'] - $o['expenses']) ?></td>
-          <td><a href="/admin/offices/<?= (int) $o['id'] ?>">Open dashboard</a></td>
+          <td><?php if ($o['id']): ?><a href="/admin/offices/<?= (int) $o['id'] ?>">Open dashboard</a><?php endif; ?></td>
         </tr>
       <?php endforeach; ?>
       <?php if (empty($offices)): ?>
@@ -341,9 +341,7 @@ $tabs = [
         <div class="field"><label>Office</label>
           <select name="office_id_report">
             <option value="0">All offices</option>
-            <?php foreach ($officeList as $office): ?>
-              <option value="<?= (int) $office['id'] ?>" <?= (int) ($reportOfficeId ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
-            <?php endforeach; ?>
+            <?= office_options($officeList, (int)($reportOfficeId ?? 0)) ?>
           </select>
         </div>
         <div class="field"><label>Recorded by</label>
@@ -374,7 +372,7 @@ $tabs = [
             <td><strong><?= e($parcel['parcel_code']) ?></strong></td>
             <td><?= e(date('d M Y', strtotime($parcel['created_at']))) ?></td>
             <td><?= e($parcel['sender_name']) ?><br><small><?= e($parcel['sender_phone']) ?></small></td>
-            <td><?= e($parcel['origin_office_name'] ?: $parcel['origin']) ?></td>
+            <td><?= e($parcel['origin'] ?: $parcel['origin_office_name']) ?></td>
             <td><?= e($parcel['recipient_name']) ?><br><small><?= e($parcel['recipient_phone']) ?></small></td>
             <td><?= e($parcel['destination']) ?></td>
             <td><?= e($parcel['item_name']) ?></td>
@@ -411,12 +409,18 @@ $tabs = [
         <?php
           $confirmations = array_column($salesConfirmations,null,'staff_id');
           $shown = false;
+          $previousTown = null;
           foreach ($dailyStaffSales as $sale):
             $id = (int)$sale['staff_id'];
             $confirmation = $confirmations[$id] ?? null;
             $closed = ($confirmation['status'] ?? '')==='collected';
             $costs = $ledger['desk'][$sale['office_id']][$id] ?? [];
             if (!$closed && !$sale['grand_total'] && !$costs) continue;
+            $town = $sale['main_location'] ?: 'Location not set';
+            if ($previousTown !== $town): ?>
+              <tr><th colspan="9" style="text-align:left"><?= e($town) ?></th></tr>
+            <?php endif;
+            $previousTown = $town;
             $shown = true;
             $gross = $closed ? $confirmation['grand_total'] : $sale['grand_total'];
             $deduction = $closed ? $confirmation['approved_expenses'] : ($costs['approved'] ?? 0)/100;

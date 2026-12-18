@@ -7,67 +7,127 @@ foreach ($staff as $s) {
 }
 ksort($byProfession);
 ?>
-<div class="admin-card" style="margin-bottom:20px; max-width:720px;">
-  <div class="admin-card-title" style="margin-bottom:10px;">Message Staff</div>
-  <p style="color:var(--admin-text-soft); font-size:0.85rem; margin:0;">
-    Send a text to your drivers and other employees directly — for a schedule change, an urgent notice, anything
-    that doesn't need an office visit. Pick who to message below, by profession or individually.
-  </p>
-</div>
-
-<?php if ($sent >= 0): ?>
-  <div class="admin-card" style="margin-bottom:20px; max-width:720px; border-color:<?= $sent > 0 ? 'var(--admin-green)' : 'var(--admin-pink, #d33)' ?>;">
-    <?php if ($sent > 0): ?>
-      <strong style="color:var(--admin-green);">Sent to <?= (int) $sent ?> staff member<?= $sent === 1 ? '' : 's' ?>.</strong>
-    <?php else: ?>
-      <strong style="color:var(--admin-pink, #d33);">Nothing sent</strong> — pick at least one staff member and write a message.
-    <?php endif; ?>
-  </div>
-<?php endif; ?>
-
-<div class="admin-card" style="max-width:720px;">
-  <form method="post" action="/admin/staff/sms" onsubmit="return confirm('Send this message to everyone selected?');">
+<style>
+.staff-sms { flex:none; width:100%; max-width:760px; min-width:0 }
+.staff-sms h1 { font-size:1.25rem; margin:0 0 6px }
+.staff-sms p { color:var(--admin-text-soft); font-size:.875rem; line-height:1.5; margin:6px 0 18px }
+.staff-sms .send-result { padding:12px; background:var(--admin-panel-alt); border-left:3px solid var(--admin-blue); color:var(--admin-text) }
+.staff-sms textarea { resize:vertical; min-height:100px; font-size:.95rem }
+.staff-sms fieldset { border:0; margin:0 0 18px; padding:0; min-width:0 }
+.staff-sms legend { padding:0; font-size:.95rem; font-weight:700; margin-bottom:10px }
+.staff-sms select { margin-bottom:12px; font-size:.9rem }
+.staff-sms .recipient-group { border:1px solid var(--admin-border); border-radius:10px; overflow:hidden }
+.staff-sms .recipient-group + .recipient-group { margin-top:14px }
+.staff-sms .recipient-row {
+  display:grid; grid-template-columns:18px minmax(0,1fr) 12rem; gap:12px; align-items:center;
+  padding:11px 16px; min-height:48px; cursor:pointer; font-size:.9rem; line-height:1.4;
+}
+.staff-sms .recipient-row + .recipient-row { border-top:1px solid var(--admin-border) }
+.staff-sms .recipient-row span { overflow-wrap:anywhere; font-weight:500 }
+.staff-sms .recipient-row small { color:var(--admin-text-soft); font-size:.84rem; font-variant-numeric:tabular-nums; text-align:right; overflow-wrap:anywhere }
+.staff-sms .recipient-row input[type=checkbox] {
+  width:18px; height:18px; margin:0; padding:0; accent-color:var(--admin-blue); cursor:pointer;
+}
+.staff-sms .recipient-row input:focus-visible { outline:2px solid var(--admin-blue); outline-offset:3px }
+.staff-sms .profession-heading { background:var(--admin-panel-alt) }
+.staff-sms .profession-heading span { font-weight:700 }
+.staff-sms .recipient-row:hover { background:color-mix(in srgb,var(--admin-blue) 5%,var(--admin-panel)) }
+.staff-sms .recipient-row:has(:checked) { background:color-mix(in srgb,var(--admin-blue) 9%,var(--admin-panel)) }
+.staff-sms .recipient-row:has(:checked) span { color:var(--admin-blue); font-weight:600 }
+.staff-sms .actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between }
+.staff-sms output { font-size:.88rem; color:var(--admin-text-soft) }
+@media (max-width:600px) {
+  .staff-sms .recipient-row { grid-template-columns:18px minmax(0,1fr); gap:2px 12px; padding:10px 12px }
+  .staff-sms .recipient-row input { grid-row:1 / span 2 }
+  .staff-sms .recipient-row small { grid-column:2; text-align:left }
+  .staff-sms .profession-heading { grid-template-columns:18px minmax(0,1fr) auto }
+  .staff-sms .profession-heading input { grid-row:1 }
+  .staff-sms .profession-heading small { grid-column:3 }
+}
+</style>
+<section class="admin-card staff-sms">
+  <h1>Message Staff</h1>
+  <p>Select a profession to include everyone in it, or choose individual staff members.</p>
+  <?php if ($sent >= 0): ?>
+    <?php $attempted = (int)($_GET['attempted'] ?? $sent); ?>
+    <p class="send-result" role="status">
+      <?php if ($attempted): ?>
+        <?= $sent ?> of <?= $attempted ?> messages accepted by the SMS provider.
+      <?php else: ?>
+        Nothing sent. Select recipients with phone numbers and enter a message.
+      <?php endif; ?>
+    </p>
+  <?php endif; ?>
+  <form method="post" action="/admin/staff/sms" onsubmit="return confirm(this.elements.namedItem('target')?.value === 'all_staff' ? 'Send a paid SMS to all active staff across every office?' : 'Send this message to everyone selected?')">
     <?= csrf_field() ?>
-
-    <div class="field" style="margin-bottom:14px;">
-      <label>Message</label>
-      <textarea name="message" rows="4" required style="width:100%; font-family:inherit; font-size:0.85rem; padding:10px; border-radius:8px; background:#11131d; color:#f0f1f7; border:1px solid var(--admin-border, #2a2d3d);"></textarea>
+    <div class="field">
+      <label for="staffMessage">Message</label>
+      <textarea id="staffMessage" name="message" rows="4" placeholder="Write your SMS…" required></textarea>
     </div>
-
-    <div class="field" style="margin-bottom:16px;">
-      <label style="margin-bottom:10px; display:block;">Recipients</label>
-      <?php foreach ($byProfession as $label => $members): ?>
-        <div style="margin-bottom:14px; padding-bottom:12px; border-bottom:1px solid var(--admin-border, #2a2d3d);">
-          <label style="display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.82rem; margin-bottom:8px;">
-            <input type="checkbox" class="profession-toggle" data-profession="<?= e($label) ?>">
-            <?= e($label) ?> (<?= count($members) ?>)
-          </label>
-          <div style="display:flex; flex-wrap:wrap; gap:10px 18px; padding-left:24px;">
+    <fieldset>
+      <legend>Recipients</legend>
+      <?php if ($allCount!==null): ?>
+        <select name="target" id="staffTarget" aria-label="Recipients">
+          <option value="selected">Selected staff</option>
+          <option value="all_staff">All staff · every office (<?= $allCount ?> phone numbers)</option>
+        </select>
+        <p id="allStaffNote" hidden>Each active staff phone number receives one text. Your account is excluded.</p>
+      <?php endif; ?>
+      <fieldset id="staffSelection" aria-label="Staff by profession">
+        <?php foreach ($byProfession as $label => $members): ?>
+          <div class="recipient-group">
+            <label class="recipient-row profession-heading">
+              <input type="checkbox" class="profession-toggle">
+              <span><?= e((string)$label) ?></span>
+              <small><?= count($members) ?> staff</small>
+            </label>
             <?php foreach ($members as $m): ?>
-              <label style="display:flex; align-items:center; gap:6px; font-weight:400; text-transform:none; font-size:0.8rem; color:var(--admin-text-soft);">
-                <input type="checkbox" name="staff_ids[]" value="<?= (int) $m['id'] ?>" class="staff-checkbox" data-profession="<?= e($label) ?>">
-                <?= e(trim($m['first_name'] . ' ' . ($m['last_name'] ?? ''))) ?> &middot; <?= e($m['phone']) ?>
+              <label class="recipient-row">
+                <input type="checkbox" name="staff_ids[]" value="<?= (int)$m['id'] ?>" class="staff-checkbox">
+                <span><?= e(trim($m['first_name'].' '.($m['last_name'] ?? ''))) ?></span>
+                <small><?= e($m['phone'] ?: 'No phone number') ?></small>
               </label>
             <?php endforeach; ?>
           </div>
-        </div>
-      <?php endforeach; ?>
-      <?php if (!$byProfession): ?>
-        <p style="color:var(--admin-text-soft); font-size:0.85rem;">No active staff yet — add some from the <a href="/admin/staff/create">Staff</a> page.</p>
-      <?php endif; ?>
+        <?php endforeach; ?>
+        <?php if (!$byProfession): ?><p>No active staff records found.</p><?php endif; ?>
+      </fieldset>
+    </fieldset>
+    <div class="actions">
+      <output id="staffCount" aria-live="polite"></output>
+      <button type="submit" class="admin-btn">Send Message</button>
     </div>
-
-    <button type="submit" class="admin-btn">Send Message</button>
   </form>
-</div>
-
+</section>
 <script>
-document.querySelectorAll('.profession-toggle').forEach(function (toggle) {
-  toggle.addEventListener('change', function () {
-    var profession = this.getAttribute('data-profession');
-    document.querySelectorAll('.staff-checkbox[data-profession="' + CSS.escape(profession) + '"]').forEach(function (cb) {
-      cb.checked = toggle.checked;
+(() => {
+  const target = document.getElementById('staffTarget');
+  const selection = document.getElementById('staffSelection');
+  const groups = [...selection.querySelectorAll('.recipient-group')].map(group => ({
+    toggle: group.querySelector('.profession-toggle'),
+    members: [...group.querySelectorAll('.staff-checkbox')]
+  }));
+  function update() {
+    const all = target?.value === 'all_staff';
+    selection.hidden = selection.disabled = all;
+    if (target) document.getElementById('allStaffNote').hidden = !all;
+    let total = 0;
+    for (const {toggle, members} of groups) {
+      const count = members.filter(member => member.checked).length;
+      toggle.checked = count === members.length;
+      toggle.indeterminate = count > 0 && count < members.length;
+      total += count;
+    }
+    document.getElementById('staffCount').textContent = all ? 'All staff selected' : total + ' selected';
+  }
+  for (const {toggle, members} of groups) {
+    toggle.addEventListener('change', () => {
+      for (const member of members) member.checked = toggle.checked;
     });
-  });
-});
+  }
+  selection.addEventListener('change',update);
+  target?.addEventListener('change',update);
+  window.addEventListener('pageshow',update);
+  update();
+})();
 </script>

@@ -3,29 +3,39 @@
    seat-map design, shared by the public booking flow and the admin travel
    list. */
 
-.seatbus-legend-title {
-  font-size: 0.92rem;
-  color: #111827;
-  margin: 0 0 12px;
+.seat-map-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  scroll-margin-top: 12px;
 }
-
+.seat-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: .85rem;
+  margin-top: 12px;
+}
+.seat-map-actions .admin-card-title { margin: 0; }
+.seat-map-actions .admin-btn:disabled { opacity: .55; cursor: not-allowed; }
+#lockSeatForm[hidden], #walkinForm[hidden] { display: none; }
+#lockSeatForm .field { display: block; max-width: 440px; margin-bottom: 12px; }
+.seatbus { width: 100%; min-width: 0; max-width: 440px; }
 .seatbus-legend {
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  align-items: flex-start;
-  font-size: 0.92rem;
-  color: #1f2937;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 12px 0;
+  font-size: .8rem;
+  color: var(--admin-text, #1f2937);
 }
 .seatbus-legend span { display: flex; align-items: center; }
 .seatbus-dot {
-  display: inline-block;
-  width: 190px;
-  height: 34px;
-  border-radius: 6px;
-  margin-right: 16px;
-  vertical-align: middle;
-  box-shadow: 1px 2px 3px rgba(0, 0, 0, 0.3);
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  margin-right: 6px;
 }
 .seatbus-dot.seatbus-open { background: #d8d8d8; border: 1px solid #9a9a9a; }
 .seatbus-dot.seatbus-booked { background: #4a3b42; }
@@ -34,7 +44,7 @@
 .seatbus-dot.seatbus-locked { background: #c71f8f; }
 
 .seatbus-body {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
@@ -61,6 +71,7 @@
 }
 
 .seatbus-gridwrap {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -84,7 +95,9 @@
 }
 
 .seatbus-seat {
-  width: 64px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
   height: 32px;
   border-radius: 5px;
   font-weight: 400;
@@ -109,7 +122,7 @@
 
 .seatbus-seat.seatbus-selected { background: #b5451f !important; border-color: #863216; color: #fff; }
 
-.seatbus-seat.seatbus-staff { background: #e8e8e8; border-color: #c4c4c4; color: #9ca3af; cursor: default; }
+.seatbus-seat.seatbus-staff { background: repeating-linear-gradient(135deg,#f1f3f5 0 5px,#e3e6ea 5px 8px); border: 1px dashed #9299a3; color: #59616d; cursor: not-allowed; }
 
 .seatbus-seat.seatbus-vip { box-shadow: 0 0 0 2px #f59e0b; }
 .seatbus-seat.seatbus-selected.seatbus-vip { box-shadow: 0 0 0 2px #f59e0b, 0 0 0 4px rgba(181,69,31,0.3); }
@@ -117,7 +130,7 @@
 .seatbus-seat:disabled { opacity: 1; }
 
 @media (max-width: 640px) {
-  .seatbus-seat { width: 52px; height: 30px; font-size: 0.74rem; }
+  .seatbus-seat { height: 32px; font-size: 0.74rem; }
   .seatbus-rownums span { width: 16px; }
-  .seatbus-dot { width: 150px; height: 30px; }
+  .seatbus-withrows { gap: 6px; }
 }

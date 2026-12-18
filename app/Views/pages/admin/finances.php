@@ -45,9 +45,7 @@ $period = date('j M Y',strtotime($from)).($from===$to?'':' – '.date('j M Y',st
     <label>To<input type="date" name="to" value="<?= e($to) ?>" max="<?= e($today) ?>" required></label>
     <?php if (!$scope): ?>
       <label>Office<select name="office"><option value="0">All offices</option>
-        <?php foreach ($choices as $id=>$choice): ?>
-          <option value="<?= (int)$id ?>" <?= $office===$id?'selected':'' ?>><?= e(implode(' · ',array_filter([$choice['main_location'],$choice['name']]))) ?></option>
-        <?php endforeach; ?>
+        <?= office_options($choices, $office) ?>
       </select></label>
     <?php endif; ?>
     <button class="admin-btn">Apply</button>
@@ -60,7 +58,7 @@ $period = date('j M Y',strtotime($from)).($from===$to?'':' – '.date('j M Y',st
     <?php endforeach; ?>
   </div>
   <p>Net collections deduct approved expenses only. Staff handovers show funds already collected from sellers and are excluded from revenue totals.</p>
-  <p>Payments are grouped by sale date and seller’s office. Online bookings use the departure office.</p>
+  <p>Payments are grouped by sale date and seller’s office. Online bookings appear last and follow the departure office filter.</p>
   <?php $lastTown=null; foreach ($branches as $id=>$branch):
       $town = $branch['main_location'] ?: 'Location not set';
       $values = $branch['totals'];
@@ -70,7 +68,7 @@ $period = date('j M Y',strtotime($from)).($from===$to?'':' – '.date('j M Y',st
       <section class="admin-card branch">
         <div class="line">
           <h3><?= e($branch['name']) ?></h3>
-          <a href="/admin/reports?tab=expenses&amp;office_id=<?= (int)$id ?>&amp;from=<?= $from ?>&amp;to=<?= $to ?>"><?= $id?'Expense history':'All expense history' ?></a>
+          <?php if ($id !== 'online'): ?><a href="/admin/reports?tab=expenses&amp;office_id=<?= (int)$id ?>&amp;from=<?= $from ?>&amp;to=<?= $to ?>"><?= $id?'Expense history':'All expense history' ?></a><?php endif; ?>
         </div>
         <div class="figures">
           <?php foreach ($columns as $key=>$label): ?>
@@ -92,12 +90,12 @@ $period = date('j M Y',strtotime($from)).($from===$to?'':' – '.date('j M Y',st
                     foreach ($daily as $label): ?><th><?= $label ?></th><?php endforeach; ?>
                 </tr></thead>
                 <tbody><?php foreach ($branch['days'] as $date=>$day): ?>
-                  <tr><th scope="row"><a href="/admin/reports?tab=sales_collection&amp;sale_date=<?= e($date) ?>&amp;office_id_report=<?= (int)$id ?>"><?= e($date) ?></a></th>
+                  <tr><th scope="row"><?php if ($id === 'online'): ?><?= e($date) ?><?php else: ?><a href="/admin/reports?tab=sales_collection&amp;sale_date=<?= e($date) ?>&amp;office_id_report=<?= (int)$id ?>"><?= e($date) ?></a><?php endif; ?></th>
                   <?php foreach ($daily as $key=>$label): ?><td data-kind="<?= $key ?>"><?= $kes($day[$key]) ?></td><?php endforeach; ?></tr>
                 <?php endforeach; ?></tbody>
               </table>
             </div>
-            <p>Select a date to review expenses and collect funds.</p>
+            <?php if ($id !== 'online'): ?><p>Select a date to review expenses and collect funds.</p><?php endif; ?>
           </details>
         <?php endif; ?>
       </section>

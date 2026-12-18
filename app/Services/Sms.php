@@ -79,7 +79,7 @@ class Sms
     }
 
     /** Taifa Mobile accepts 07xx/01xx/254xxx — normalize to 254xxxxxxxxx since that's what it returns anyway. */
-    private static function normalizePhone(string $phone): string
+    public static function normalizePhone(string $phone): string
     {
         $phone = preg_replace('/\D/', '', $phone);
 

@@ -20,6 +20,7 @@ if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
     $nav = [
         ['key' => 'conductor', 'label' => "Today's Trips", 'href' => '/admin/conductor', 'icon' => 'bus', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'printer-setup', 'label' => 'Printer Setup', 'href' => '/admin/printer-setup', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'],
+        ['key'=>'profile','label'=>'My profile','href'=>'/admin/profile','icon'=>'users','alwaysAllowed'=>true,'group'=>'System'],
         ['key' => 'notifications', 'label' => 'Notifications', 'href' => '/admin/notifications', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'],
     ];
 } else {
@@ -43,9 +44,13 @@ if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
         ['key' => 'customers', 'label' => 'Customers', 'href' => '/admin/customers', 'icon' => 'users', 'group' => 'Reports'],
         // Gated on the same 'customers' permission as the Customers page (Manager
         // tier and above) — the route itself checks the same thing.
+        ['key'=>'passenger-sms','label'=>'Bulk Passenger SMS','href'=>'/admin/passenger-sms','icon'=>'ticket',
+         'alwaysAllowed'=>!empty($_SESSION['admin_office_id']) && in_array($_SESSION['admin_account_type'] ?? '',['admin','manager'],true)
+             && in_array('customers',$permissions,true),'group'=>'Reports'],
         ['key' => 'staff-sms', 'label' => 'Message Staff', 'href' => '/admin/staff/sms', 'icon' => 'ticket', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
         ['key' => 'complaints', 'label' => 'Complaints', 'href' => '/admin/complaints', 'icon' => 'reports', 'alwaysAllowed' => in_array('customers', $permissions, true), 'group' => 'Reports'],
         ['key' => 'printer-setup', 'label' => 'Printer Setup', 'href' => '/admin/printer-setup', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'],
+        ['key'=>'profile','label'=>'My profile','href'=>'/admin/profile','icon'=>'users','alwaysAllowed'=>true,'group'=>'System'],
         ['key' => 'notifications', 'label' => 'Notifications', 'href' => '/admin/notifications', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'],
     ];
 
@@ -67,10 +72,11 @@ if (($_SESSION['admin_account_type'] ?? '') === 'conductor') {
                 'group' => 'Staff',
             ];
         }
-        $nav[] = ['key' => 'users', 'label' => 'All Admin Accounts', 'href' => '/admin/users', 'icon' => 'users', 'group' => 'Accounts'];
+        $nav[] = ['key' => 'users', 'label' => 'All Accounts', 'href' => '/admin/users', 'icon' => 'users', 'group' => 'Accounts'];
         $nav[] = ['key' => 'users-frontdesk', 'label' => 'Frontdesk', 'href' => '/admin/users?type=frontdesk', 'icon' => 'users', 'group' => 'Accounts'];
         $nav[] = ['key' => 'users-manager', 'label' => 'Managers', 'href' => '/admin/users?type=manager', 'icon' => 'users', 'group' => 'Accounts'];
         $nav[] = ['key' => 'users-admin', 'label' => 'Admins', 'href' => '/admin/users?type=admin', 'icon' => 'users', 'group' => 'Accounts'];
+        $nav[] = ['key'=>'users-superadmin','label'=>'Superadmins','href'=>'/admin/users?type=superadmin','icon'=>'users','group'=>'Accounts'];
         $nav[] = ['key' => 'pickup-points', 'label' => 'Pickup/Drop-off Points', 'href' => '/admin/pickup-points', 'icon' => 'map', 'alwaysAllowed' => true, 'group' => 'System'];
         $nav[] = ['key' => 'sms-templates', 'label' => 'SMS Templates', 'href' => '/admin/sms-templates', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'];
         $nav[] = ['key' => 'settings', 'label' => 'Settings', 'href' => '/admin/settings', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
@@ -121,14 +127,15 @@ $icons = [
   </nav>
 
   <div class="admin-sidebar-footer">
-    <div class="admin-user">
+    <a class="admin-user" href="/admin/profile" title="My profile">
       <div class="avatar"><?= e($initial) ?></div>
       <div class="meta">
         <strong><?= e($adminName) ?></strong>
         <span><?= e($accountTypeLabel) ?></span>
       </div>
-    </div>
+    </a>
     <form method="post" action="/admin/logout">
+      <?= csrf_field() ?>
       <button type="submit" class="admin-logout">Sign out</button>
     </form>
   </div>

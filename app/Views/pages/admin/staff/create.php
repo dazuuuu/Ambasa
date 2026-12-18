@@ -1,11 +1,5 @@
 <?php
-/** @var array $offices, array $professions, array $allPermissions, array $errors, array $old */
-$permissionLabels = [
-    'dashboard' => 'Dashboard', 'routes' => 'Routes', 'bookings' => 'Bookings',
-    'fleet' => 'Fleet', 'analytics' => 'Analytics', 'reports' => 'Full Revenue Reports',
-];
 $professionId = (string) ($old['profession_id'] ?? '');
-$driverProfessionIds = array_column(array_filter($professions, fn ($p) => (bool) $p['is_driver']), 'id');
 $lockedProfession = null;
 if ($professionId !== '' && $professionId !== 'admin') {
     foreach ($professions as $p) {
@@ -48,7 +42,6 @@ if ($professionId !== '' && $professionId !== 'admin') {
           <?php foreach ($professions as $p): ?>
             <option value="<?= (int) $p['id'] ?>" data-driver="<?= $p['is_driver'] ? '1' : '0' ?>" <?= $professionId === (string) $p['id'] ? 'selected' : '' ?>><?= e($p['name']) ?></option>
           <?php endforeach; ?>
-          <option value="admin" <?= $professionId === 'admin' ? 'selected' : '' ?>>Admin (system login)</option>
         </select>
       </div>
     <?php endif; ?>
@@ -114,40 +107,15 @@ if ($professionId !== '' && $professionId !== 'admin') {
       </div>
     </div>
 
-    <!-- Staff + Admin: office -->
+    <!-- Staff: office -->
     <div class="field-group-office" style="display:none;">
       <div class="field" style="margin-bottom:16px;">
         <label>Office</label>
         <select name="office_id">
           <option value="">— No office —</option>
-          <?php foreach ($offices as $office): ?>
-            <option value="<?= (int) $office['id'] ?>"><?= e($office['name']) ?></option>
-          <?php endforeach; ?>
+          <?= office_options($offices, (int)($old['office_id'] ?? 0)) ?>
         </select>
       </div>
-    </div>
-
-    <!-- Admin only -->
-    <div class="field-group-admin" style="display:none;">
-      <div class="field" style="margin-bottom:16px;">
-        <label>Email (for logging in)</label>
-        <input type="email" name="email" value="<?= old($old, 'email') ?>">
-      </div>
-      <div class="field" style="margin-bottom:10px;">
-        <label>Allowed features</label>
-        <div style="display:flex; flex-direction:column; gap:10px; margin-top:6px;">
-          <?php foreach ($allPermissions as $key): ?>
-            <label style="display:flex; align-items:center; gap:8px; font-weight:400; text-transform:none; font-size:0.85rem; color:var(--admin-text);">
-              <input type="checkbox" name="permissions[]" value="<?= e($key) ?>">
-              <?= e($permissionLabels[$key] ?? $key) ?>
-            </label>
-          <?php endforeach; ?>
-        </div>
-      </div>
-      <p class="bk-note" style="font-size:0.78rem; margin:0 0 16px;">
-        A temporary password is generated automatically and shown once after creation (copyable). They must set
-        their own password the first time they sign in.
-      </p>
     </div>
 
     <div style="display:flex; gap:10px; margin-top:10px;">
@@ -164,19 +132,16 @@ if ($professionId !== '' && $professionId !== 'admin') {
     contact: document.querySelector('.field-group-contact'),
     driver: document.querySelector('.field-group-driver'),
     office: document.querySelector('.field-group-office'),
-    admin: document.querySelector('.field-group-admin'),
   };
 
   function sync() {
     const v = select.value;
-    const isAdmin = v === 'admin';
-    const isDriver = !isAdmin && select.dataset.driver === '1';
-    const isStaff = v !== '' && !isAdmin;
+    const isDriver = select.dataset.driver === '1';
+    const isStaff = v !== '';
 
     groups.contact.style.display = isStaff ? 'block' : 'none';
     groups.driver.style.display = isDriver ? 'block' : 'none';
-    groups.office.style.display = (isStaff || isAdmin) ? 'block' : 'none';
-    groups.admin.style.display = isAdmin ? 'block' : 'none';
+    groups.office.style.display = isStaff ? 'block' : 'none';
   }
 
   if (select.tagName === 'SELECT') {

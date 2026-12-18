@@ -27,12 +27,7 @@ $statusLabels = [
   <div class="admin-auth-error" style="margin-bottom:16px;">That ID number doesn't match the recipient on record — verify and try again.</div>
 <?php endif; ?>
 
-<?php if (!empty($_GET['receipt'])): ?>
-  <div class="admin-card" style="margin-bottom:16px; background:#eefbf1; border-color:#bfe8cc; display:flex; align-items:center; justify-content:space-between; gap:12px;">
-    <span>Parcel booked. Print the receipt for the customer.</span>
-    <a href="/admin/receipt/parcel/<?= (int) $_GET['receipt'] ?>?stage=send" target="_blank" class="admin-btn" style="text-decoration:none;">Print Receipt</a>
-  </div>
-<?php endif; ?>
+<?= component('booking/parcel-confirmation') ?>
 
 <div class="admin-card">
   <?php if (empty($parcels)): ?>
@@ -49,12 +44,14 @@ $statusLabels = [
         <?php foreach ($parcels as $p): ?>
           <tr>
             <td style="font-weight:700;"><?= e($p['parcel_code']) ?></td>
-            <td><?= e($p['origin']) ?> &rsaquo; <?= e($p['destination']) ?><br><span style="font-size:0.75rem; color:var(--admin-text-soft);">Drop at: <?= e($p['destination_office_name'] ?? '—') ?></span></td>
+            <td><?= e($p['origin']) ?> &rsaquo; <?= e($p['destination']) ?><br><span style="font-size:0.75rem; color:var(--admin-text-soft);">Handling office: <?= e($p['destination_office_name'] ?? '—') ?></span></td>
             <td><?= e($p['item_name']) ?> &middot; <?= e($p['packaging_type']) ?> &times;<?= (int) $p['quantity'] ?></td>
             <td><?= e($p['sender_name']) ?><br><span style="font-size:0.75rem; color:var(--admin-text-soft);"><?= e($p['sender_phone']) ?></span></td>
             <td><?= e($p['recipient_name']) ?><br><span style="font-size:0.75rem; color:var(--admin-text-soft);"><?= e($p['recipient_phone']) ?></span></td>
             <td>KES <?= money($p['cost']) ?></td>
-            <td><?= $p['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?></td>
+            <td><?= $p['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?>
+              <?php if (!empty($p['payment_reference'])): ?><br>M-Pesa (manual) · <?= e($p['payment_reference']) ?><?php endif; ?>
+            </td>
             <td><span style="color:<?= $statusColors[$p['status']] ?>; font-weight:700;"><?= e($statusLabels[$p['status']]) ?></span></td>
             <td style="white-space:nowrap;">
               <a href="/admin/receipt/parcel/<?= (int) $p['id'] ?>?reprint=1" target="_blank" class="admin-logout" style="width:auto; padding:5px 10px; text-decoration:none;">Print</a>

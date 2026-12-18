@@ -7,8 +7,8 @@
 $tierMeta = [
     'frontdesk' => ['label' => 'Frontdesk', 'desc' => 'Office desk — bookings &amp; parcels. Signs in with a PIN texted to their phone.', 'color' => 'var(--admin-blue)'],
     'conductor' => ['label' => 'Conductors', 'desc' => "Sees only today's assigned trip manifest. Signs in with a PIN texted to their phone.", 'color' => 'var(--admin-purple, #8b5cf6)'],
-    'manager' => ['label' => 'Managers', 'desc' => 'Plus Dashboard, Analytics, Reports, Customers &amp; messaging staff.', 'color' => 'var(--admin-orange)'],
-    'admin' => ['label' => 'Admins', 'desc' => 'Every permission key. Signs in at the same page as Managers.', 'color' => 'var(--admin-green)'],
+    'manager' => ['label' => 'Managers', 'desc' => 'Bookings, parcels, reports and customer service. Cannot create users or close trips.', 'color' => 'var(--admin-orange)'],
+    'admin' => ['label' => 'Admins', 'desc' => 'Daily operations and trip management. Cannot create users.', 'color' => 'var(--admin-green)'],
     'superadmin' => ['label' => 'Superadmin', 'desc' => 'Full system control, own sign-in page.', 'color' => 'var(--admin-pink)'],
 ];
 ?>
@@ -24,7 +24,7 @@ $tierMeta = [
       <a href="/admin/users" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">&larr; All tiers</a>
     <?php endif; ?>
     <a href="/admin/users/export.xlsx<?= $type ? '?type=' . $type : '' ?>" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">Download Report</a>
-    <a href="/admin/users/create<?= ($type && $type !== 'superadmin') ? '?type=' . $type : '' ?>" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add <?= $type ? e($tierMeta[$type]['label']) : 'admin' ?></a>
+    <a href="/admin/users/create<?= $type ? '?type=' . $type : '' ?>" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add <?= $type ? e(ucfirst($type)) : 'account' ?></a>
   </div>
 </div>
 

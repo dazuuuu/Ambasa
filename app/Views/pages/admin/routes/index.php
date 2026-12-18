@@ -48,7 +48,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
   </div>
   <p style="color:var(--admin-text-soft); font-size:0.84rem; margin:0 0 16px;">
     Each route is a recurring template — "Bus X leaves this office at this time for this destination, at this price,
-    every day". A route can also pass through stops along the way (offices, or named pickup/drop-off points), in travel order. Use a small office for parcel collection. A named point needs a matching small office for parcels.
+    every day". A route can also pass through stops along the way (offices, or named pickup/drop-off points), in travel order. Use a small office for parcel collection.
     A daily cron job (or the button above) turns every active route into the next few days' actual trips automatically.
   </p>
 
@@ -88,12 +88,14 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                 —
               <?php else: ?>
                 <?php foreach ($stops as $stop): ?>
-                  <?= e($stop['stop_display_name'] ?? $stop['stop_name']) ?> (KES <?= money($stop['price']) ?>)<?= $stop !== end($stops) ? ' &rsaquo; ' : '' ?>
+                  <?php $place=$stop['stop_display_name'] ?? $stop['stop_name']; ?>
+                  <div><?= e($route['origin'].' → '.$place) ?> · KES <?= \App\Services\RouteStops::formatFare($stop['price']) ?></div>
+                  <div style="margin-bottom:8px"><?= e($place.' → '.$route['destination']) ?> · KES <?= \App\Services\RouteStops::formatFare($stop['pickup_price'] ?? $stop['price']) ?></div>
                 <?php endforeach; ?>
               <?php endif; ?>
             </td>
             <td><?= e(date('H:i', strtotime($route['departure_time']))) ?></td>
-            <td>KES <?= money($route['price']) ?></td>
+            <td>KES <?= \App\Services\RouteStops::formatFare($route['price']) ?></td>
             <td>
               <?= $route['is_active'] ? '<span style="color:var(--admin-green); font-weight:700;">Active</span>' : '<span style="color:var(--admin-text-soft);">Paused</span>' ?>
             </td>
@@ -119,7 +121,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                     <label>Office (major)</label>
                     <select name="office_id" required>
                       <?php foreach ($majorOffices as $office): ?>
-                        <option value="<?= (int) $office['id'] ?>" <?= (int) $office['id'] === (int) $route['office_id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
+                        <option value="<?= (int) $office['id'] ?>" <?= (int) $office['id'] === (int) $route['office_id'] ? 'selected' : '' ?>><?= e(($office['main_location'] ?: $office['name']).' · '.$office['name']) ?></option>
                       <?php endforeach; ?>
                     </select>
                   </div>
@@ -128,7 +130,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                     <select name="arrival_office_id" required>
                       <option value="">Select major office</option>
                       <?php foreach ($majorOffices as $office): ?>
-                        <option value="<?= (int) $office['id'] ?>" <?= (int) ($route['arrival_office_id'] ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
+                        <option value="<?= (int) $office['id'] ?>" <?= (int) ($route['arrival_office_id'] ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e(($office['main_location'] ?: $office['name']).' · '.$office['name']) ?></option>
                       <?php endforeach; ?>
                     </select>
                   </div>
@@ -159,9 +161,10 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                 </div>
 
                 <div style="margin-top:14px;">
-                  <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--admin-text-soft); margin-bottom:6px;">Stops along the way (in order, priced from origin)</label>
+                  <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--admin-text-soft); margin-bottom:6px;">Stops along the way (in travel order)</label>
+                  <div data-auto-fares></div>
                   <div class="js-stop-rows" data-rows>
-                    <?php foreach ($stops as $stop): ?>
+                    <?php foreach ($stops as $stop): if ($stop['automatic']) continue; ?>
                       <div class="admin-row admin-row-2b js-stop-row" style="margin-bottom:8px;">
                         <div class="field" style="margin:0;">
                           <select name="stop_office_id[]">
@@ -169,7 +172,8 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                           </select>
                         </div>
                         <div class="field" style="margin:0;">
-                          <input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)" value="<?= (float) $stop['price'] ?>">
+                          <label>Origin → stop (KES)<input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)" value="<?= (float) $stop['price'] ?>"></label>
+                          <label>Stop → destination (KES)<input type="number" step="0.01" min="0.01" max="999999.99" name="stop_onward[]" placeholder="Same as first leg" value="<?= e((string)($stop['pickup_price'] ?? '')) ?>"></label>
                         </div>
                       </div>
                     <?php endforeach; ?>
@@ -183,7 +187,8 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
                         </select>
                       </div>
                       <div class="field" style="margin:0;">
-                        <input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)">
+                        <label>Origin → stop (KES)<input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)"></label>
+                        <label>Stop → destination (KES)<input type="number" step="0.01" min="0.01" max="999999.99" name="stop_onward[]" placeholder="Same as first leg"></label>
                       </div>
                     </div>
                   </template>
@@ -229,7 +234,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
         <select name="office_id" id="newRouteOfficeId" required>
           <option value="">Select office</option>
           <?php foreach ($majorOffices as $office): ?>
-            <option value="<?= (int) $office['id'] ?>" data-name="<?= e($office['name']) ?>"><?= e($office['name']) ?></option>
+            <option value="<?= (int) $office['id'] ?>" data-name="<?= e($office['name']) ?>"><?= e(($office['main_location'] ?: $office['name']).' · '.$office['name']) ?></option>
           <?php endforeach; ?>
         </select>
         <?php if (empty($majorOffices)): ?>
@@ -241,7 +246,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
         <select name="arrival_office_id" required id="newRouteArrivalId">
           <option value="">Select major office</option>
           <?php foreach ($majorOffices as $office): ?>
-            <option value="<?= (int) $office['id'] ?>" data-name="<?= e($office['name']) ?>"><?= e($office['name']) ?></option>
+            <option value="<?= (int) $office['id'] ?>" data-name="<?= e($office['name']) ?>"><?= e(($office['main_location'] ?: $office['name']).' · '.$office['name']) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
@@ -278,8 +283,9 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
 
     <div style="margin-bottom:16px;">
       <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--admin-text-soft); margin-bottom:6px;">
-        Stops along the way (optional — in order, each priced from the origin)
+        Stops along the way (optional, in travel order)
       </label>
+      <div data-auto-fares></div>
       <div id="newRouteStopRows"></div>
       <button type="button" class="admin-logout" id="addNewRouteStop" style="width:auto; padding:6px 12px;">+ Add stop</button>
     </div>
@@ -312,7 +318,8 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
       </select>
     </div>
     <div class="field" style="margin:0;">
-      <input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)">
+      <label>Origin → stop (KES)<input type="number" step="0.01" min="0.01" name="stop_price[]" placeholder="Fare from origin (KES)"></label>
+      <label>Stop → destination (KES)<input type="number" step="0.01" min="0.01" max="999999.99" name="stop_onward[]" placeholder="Same as first leg"></label>
     </div>
   </div>
 </template>
@@ -330,6 +337,35 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
 
 <script>
 (function () {
+  const schedules = <?= json_encode(array_map('array_values',$schedules), JSON_HEX_TAG|JSON_THROW_ON_ERROR) ?>;
+  function showFares(form, from, to) {
+    const preview = form.querySelector('[data-auto-fares]');
+    if (!preview) return;
+    preview.replaceChildren();
+    const link = document.createElement('a');
+    link.href = '/admin/pickup-points';
+    link.textContent = 'Set pickup and drop-off fares';
+    preview.append(link);
+    if (!from || !to) return;
+    const pair = [from,to].sort((a,b)=>a-b).join('-');
+    link.href += '?pair=' + pair;
+    const rows = [...(schedules[pair] || [])];
+    if (from > to) rows.reverse();
+    const list = document.createElement('ol');
+    for (const row of rows) {
+      const fare = from > to ? row.from_second : row.from_first;
+      if (!fare || !Number(row.is_active)) continue;
+      const item = document.createElement('li');
+      const onward = from > to ? row.to_first ?? row.from_first : row.to_second ?? row.from_second;
+      item.textContent = form.elements.origin.value + ' → ' + row.name + ' · KES ' + Number(fare).toLocaleString()
+        + ' / ' + row.name + ' → ' + form.elements.destination.value + ' · KES ' + Number(onward ?? fare).toLocaleString();
+      list.append(item);
+    }
+    if (list.children.length) {
+      link.textContent = 'Edit automatic stops (' + list.children.length + ')';
+      preview.append(list);
+    }
+  }
   const stopTemplate = document.getElementById('routeStopRowTemplate');
   const rotationTemplate = document.getElementById('routeRotationRowTemplate');
 
@@ -342,8 +378,9 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
       if (from.value && choices.length === 1) to.value = choices[0].value;
       [...to.options].forEach(o => o.disabled = !!from.value && o.value === from.value);
       if (from.value === to.value) to.value = '';
-      fields.origin.value = from.value ? from.selectedOptions[0].text : '';
-      fields.destination.value = to.value ? to.selectedOptions[0].text : '';
+      fields.origin.value = from.value ? from.selectedOptions[0].text.split(' · ')[0] : '';
+      fields.destination.value = to.value ? to.selectedOptions[0].text.split(' · ')[0] : '';
+      showFares(to.form, Number(from.value), Number(to.value));
     }
     from.onchange = to.onchange = sync;
     sync();
@@ -352,6 +389,7 @@ $renderStopOptions = function ($selectedType, $selectedId, $routeId = null) use 
     const select = event.target;
     if (select.name !== 'stop_office_id[]') return;
     const price = select.closest('.js-stop-row').querySelector('input');
+    select.closest('.js-stop-row').querySelector('[name="stop_onward[]"]').value = '';
     price.required = !!select.value;
     price.value = Number(select.selectedOptions[0].dataset.price) || '';
   });

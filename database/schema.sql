@@ -77,15 +77,27 @@ CREATE TABLE IF NOT EXISTS staff_members (
     FOREIGN KEY (profession_id) REFERENCES professions(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS main_locations (
+    name VARCHAR(100) PRIMARY KEY
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO main_locations (name) VALUES ('Nairobi'), ('Moyale');
+
 CREATE TABLE IF NOT EXISTS offices (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
     main_location VARCHAR(100) NULL,
+    FOREIGN KEY (main_location) REFERENCES main_locations(name),
     location VARCHAR(150) NULL,
     -- Major offices are route termini (origin/destination); small offices are stops only.
     is_major TINYINT(1) NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO offices (name, main_location, is_major)
+SELECT CONCAT(town, ' Office'), town, 1
+FROM (SELECT 'Nairobi' AS town UNION ALL SELECT 'Moyale') AS termini
+WHERE NOT EXISTS (SELECT 1 FROM offices);
 
 CREATE TABLE IF NOT EXISTS bookings (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -174,6 +186,39 @@ CREATE TABLE IF NOT EXISTS routes (
     FOREIGN KEY (bus_id) REFERENCES buses(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS pickup_points (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    town VARCHAR(100) NOT NULL,
+    -- NULL = general-purpose, offered on every route through this town, same
+    -- fare everywhere. Set = this point only applies to (and is priced for)
+    -- that one route — the same name can exist twice, once per direction,
+    -- each with its own fare.
+    route_id INT NULL,
+    stop_type ENUM('major', 'dropoff') NOT NULL DEFAULT 'dropoff',
+    name VARCHAR(150) NOT NULL,
+    price DECIMAL(8,2) NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX (town),
+    FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Store one schedule per pair of major offices. Position runs from the lower ID.
+CREATE TABLE IF NOT EXISTS point_fares (
+    first_office_id INT NOT NULL,
+    second_office_id INT NOT NULL,
+    pickup_point_id INT UNSIGNED NOT NULL,
+    position INT UNSIGNED NOT NULL,
+    from_first DECIMAL(8,2) NULL,
+    from_second DECIMAL(8,2) NULL,
+    to_first DECIMAL(8,2) NULL,
+    to_second DECIMAL(8,2) NULL,
+    PRIMARY KEY (first_office_id,second_office_id,pickup_point_id),
+    FOREIGN KEY (first_office_id) REFERENCES offices(id),
+    FOREIGN KEY (second_office_id) REFERENCES offices(id),
+    FOREIGN KEY (pickup_point_id) REFERENCES pickup_points(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Intermediate stops a route passes through on the way to its final
 -- destination, each with its own fare priced from the route's origin.
 CREATE TABLE IF NOT EXISTS route_stops (
@@ -185,6 +230,8 @@ CREATE TABLE IF NOT EXISTS route_stops (
     pickup_point_id INT UNSIGNED NULL,
     stop_name VARCHAR(150) NULL,
     stop_order INT UNSIGNED NOT NULL,
+    automatic TINYINT(1) NOT NULL DEFAULT 0,
+    pickup_price DECIMAL(8,2) NULL,
     price DECIMAL(8,2) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uniq_route_stop_order (route_id, stop_order),
@@ -403,26 +450,6 @@ CREATE TABLE IF NOT EXISTS frontdesk_sales_confirmations (
     FOREIGN KEY (collected_by) REFERENCES admin_users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Named boarding/drop-off stops within a town (not offices) — the pickup and
--- drop-off choice offered on both the public booking form and the office
--- walk-in form.
-CREATE TABLE IF NOT EXISTS pickup_points (
-    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    town VARCHAR(100) NOT NULL,
-    -- NULL = general-purpose, offered on every route through this town, same
-    -- fare everywhere. Set = this point only applies to (and is priced for)
-    -- that one route — the same name can exist twice, once per direction,
-    -- each with its own fare.
-    route_id INT NULL,
-    stop_type ENUM('major', 'dropoff') NOT NULL DEFAULT 'dropoff',
-    name VARCHAR(150) NOT NULL,
-    price DECIMAL(8,2) NOT NULL DEFAULT 0,
-    is_active TINYINT(1) NOT NULL DEFAULT 1,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX (town),
-    FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE IF NOT EXISTS seat_transfers (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     passenger_id INT UNSIGNED NOT NULL,
@@ -497,3 +524,51 @@ UPDATE expenses SET approval_status='approved', review_note='Recorded before exp
 ALTER TABLE frontdesk_sales_confirmations
     ADD approved_expenses DECIMAL(12,2) NOT NULL DEFAULT 0,
     ADD net_collected DECIMAL(12,2) NULL;
+
+ALTER TABLE parcels ADD COLUMN payment_reference VARCHAR(60) NULL;
+
+ALTER TABLE admin_notifications
+    ADD event_type ENUM('message','departure','confirmed','collected') NOT NULL DEFAULT 'message',
+    ADD sale_date DATE NULL,
+    ADD INDEX notification_events (event_type,recipient_office_id,id);
+ALTER TABLE admin_notification_reads ADD deleted_at DATETIME NULL;
+
+-- Keep money separately only for a bookings-only cleanup.
+CREATE TABLE retained_ticket_sales (
+    id INT UNSIGNED PRIMARY KEY,
+    trip_id INT UNSIGNED NOT NULL,
+    created_by INT NULL,
+    created_at TIMESTAMP NOT NULL,
+    channel VARCHAR(12) NOT NULL,
+    payment_method VARCHAR(12) NOT NULL,
+    payment_status VARCHAR(12) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    amount_paid DECIMAL(10,2) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Contact directory entries contain no ticket, seat or payment details.
+CREATE TABLE retained_contacts (
+    passenger_name VARCHAR(150) NOT NULL,
+    phone VARCHAR(30) NOT NULL,
+    last_activity DATETIME NOT NULL,
+    PRIMARY KEY (passenger_name,phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Aggregate staff reports only. Never feed these into active collections.
+CREATE TABLE staff_report_totals (
+    seller INT UNSIGNED NOT NULL,
+    sale_day DATE NOT NULL,
+    kind VARCHAR(24) NOT NULL,
+    method VARCHAR(16) NOT NULL,
+    quantity INT NOT NULL,
+    total DECIMAL(16,2) NOT NULL,
+    INDEX staff_day (seller,sale_day)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE cleanup_log (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor_id INT UNSIGNED NOT NULL,
+    scope VARCHAR(32) NOT NULL,
+    counts TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

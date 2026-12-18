@@ -92,42 +92,23 @@
   </form>
 </div>
 
-<?php if (($_GET['reset'] ?? '') === 'done'): ?>
-  <div class="admin-card" style="margin-bottom:20px; max-width:640px; border-color:var(--admin-green);">
-    <strong style="color:var(--admin-green);">Reset complete.</strong> Offices, routes, buses, staff, and every
-    booking/parcel/expense have been wiped. Admin accounts were kept — go to
-    <a href="/admin/offices">Offices</a> to start setting up for real.
-  </div>
-<?php elseif (($_GET['error'] ?? '') === 'confirm_mismatch'): ?>
-  <div class="admin-auth-error" style="max-width:640px; margin-bottom:20px;">
-    You didn't type the confirmation phrase exactly — nothing was deleted.
-  </div>
-<?php elseif (($_GET['error'] ?? '') === 'reset_failed'): ?>
-  <div class="admin-auth-error" style="max-width:640px; margin-bottom:20px;">
-    The reset failed partway through and was rolled back — nothing was deleted. Try again, or check the server logs.
-  </div>
-<?php endif; ?>
-
-<div class="admin-card" style="max-width:640px; border-color:var(--admin-pink, #d33);">
-  <div class="admin-card-title" style="margin-bottom:10px; color:var(--admin-pink, #d33);">Danger zone — Full Reset</div>
-  <p style="color:var(--admin-text-soft); font-size:0.85rem; margin:0 0 14px;">
-    Deletes every office, route (and its stops/bus rotation), bus, staff member, trip, trip passenger, parcel, and
-    expense — a completely blank operational slate. <strong>Admin accounts, SMS settings and payment settings are
-    not touched.</strong> This cannot be undone — there is no backup button here. Only do this when you're ready to
-    set the system up with the real client's offices, routes and fleet.
-  </p>
-  <form method="post" action="/admin/settings/reset" id="resetForm" onsubmit="return confirm('This permanently deletes every office, route, bus, staff member and booking. Are you absolutely sure?');">
-    <?= csrf_field() ?>
-    <div class="field" style="margin-bottom:14px;">
-      <label>Type <strong>RESET EVERYTHING</strong> to confirm</label>
-      <input type="text" name="confirm" id="resetConfirmInput" autocomplete="off" required>
-    </div>
-    <button type="submit" class="admin-btn" id="resetSubmitBtn" style="background:var(--admin-pink, #d33); border-color:var(--admin-pink, #d33);" disabled>Reset Everything</button>
-  </form>
-</div>
-
-<script>
-document.getElementById('resetConfirmInput').addEventListener('input', function () {
-  document.getElementById('resetSubmitBtn').disabled = this.value !== 'RESET EVERYTHING';
-});
-</script>
+<section id="cleanup" class="admin-card" style="max-width:640px">
+  <h2 class="admin-card-title">Record cleanup</h2>
+  <p>Each action is permanent. Export anything you need first. User accounts, staff records and personal sales totals are preserved. Deleted transactions cannot be reopened.</p>
+  <p style="color:var(--admin-text-soft)"><?= number_format($counts['trip_passengers']) ?> tickets · <?= number_format($counts['parcels']) ?> parcels · <?= number_format($counts['expenses']) ?> expenses · <?= number_format($counts['routes']) ?> routes</p>
+  <?php foreach (\App\Services\RecordCleanup::OPTIONS as $key => [$label,$phrase,$description]): ?>
+    <details style="border-top:1px solid var(--admin-border,#ddd);padding:16px 0">
+      <summary style="font-weight:600;cursor:pointer"><?= e($label) ?></summary>
+      <p><?= e($description) ?></p>
+      <form method="post" action="/admin/settings/cleanup" onsubmit="return confirm('<?= e($label) ?> — proceed with permanent cleanup?')">
+        <?= csrf_field() ?>
+        <input type="hidden" name="scope" value="<?= e($key) ?>">
+        <div class="field"><label for="confirm-<?= e($key) ?>">Type <strong><?= e($phrase) ?></strong> to confirm</label>
+          <input id="confirm-<?= e($key) ?>" name="confirm" required autocomplete="off" pattern="<?= e($phrase) ?>"></div>
+        <div class="field"><label for="password-<?= e($key) ?>">Your superadmin password</label>
+          <input id="password-<?= e($key) ?>" type="password" name="password" required autocomplete="current-password"></div>
+        <button class="admin-btn" style="background:#b42318;border-color:#b42318">Reset <?= e(strtolower($label)) ?></button>
+      </form>
+    </details>
+  <?php endforeach; ?>
+</section>

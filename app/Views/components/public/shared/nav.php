@@ -5,7 +5,7 @@ $activePage = $activePage ?? '';
 <header class="site-header" id="siteHeader">
   <div class="container">
     <nav class="navbar">
-      <a href="/" class="brand"><img src="/assets/img/logo-ambasa-liner.png" alt="Ambasa Liner"></a>
+      <a href="/" class="brand"><img src="<?= e(\App\Services\Website::logo()) ?>" alt="Ambasa Liner" style="max-width:min(42vw,240px);object-fit:contain"></a>
       <ul class="nav-links" id="navLinks">
         <li><a href="/" class="<?= $activePage === 'home' ? 'active' : '' ?>">Home</a></li>
         <li><a href="/destinations" class="<?= $activePage === 'destinations' ? 'active' : '' ?>">Destinations</a></li>

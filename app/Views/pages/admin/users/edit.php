@@ -7,7 +7,7 @@ $currentType = $admin['account_type'] ?? 'frontdesk';
 $isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor'], true);
 ?>
 <div class="admin-card" style="max-width:560px;">
-  <div class="admin-card-title">Edit Admin</div>
+  <div class="admin-card-title">Edit <?= e(ucfirst($isSuperadmin ? 'superadmin' : $currentType)) ?></div>
 
   <?php if (!empty($errors)): ?>
     <div class="admin-auth-error">
@@ -31,10 +31,10 @@ $isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor
       <input type="text" name="name" value="<?= e($admin['name']) ?>" required>
     </div>
     <div class="field" style="margin-bottom:16px;">
-      <label>Email <span style="font-weight:400;">(optional)</span></label>
-      <input type="email" name="email" value="<?= e($admin['email'] ?? '') ?>">
+      <label>Email <?= $isFrontdesk ? '(optional)' : '(login)' ?></label>
+      <input type="email" name="email" value="<?= e($admin['email'] ?? '') ?>" <?= $isFrontdesk ? '' : 'required' ?>>
     </div>
-    <?php if (!$isSuperadmin): ?>
+    <?php if ($isFrontdesk): ?>
     <div class="field" style="margin-bottom:16px;">
       <label>ID number</label>
       <input type="text" name="id_number" value="<?= e($admin['id_number'] ?? '') ?>" required>
@@ -53,10 +53,12 @@ $isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor
       <label>Passport <span style="font-weight:400;">(optional — leave blank to keep current)</span></label>
       <input type="file" name="passport" accept=".jpg,.jpeg,.png,.webp,.pdf">
     </div>
+    <?php endif; ?>
     <div class="field" style="margin-bottom:16px;">
       <label>Phone <span style="font-weight:400;">(required — temporary credential and reset code are both texted here)</span></label>
       <input type="tel" name="phone" value="<?= e($admin['phone'] ?? '') ?>" placeholder="07XXXXXXXX" required>
     </div>
+    <?php if ($isFrontdesk): ?>
     <div class="field" style="margin-bottom:16px;">
       <label>Secondary phone <span style="font-weight:400;">(optional)</span></label>
       <input type="tel" name="phone_secondary" value="<?= e($admin['phone_secondary'] ?? '') ?>" placeholder="07XXXXXXXX">
@@ -72,9 +74,7 @@ $isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor
         <label>Office</label>
         <select name="office_id">
           <option value="">— No office —</option>
-          <?php foreach ($offices as $office): ?>
-            <option value="<?= (int) $office['id'] ?>" <?= (int) ($admin['office_id'] ?? 0) === (int) $office['id'] ? 'selected' : '' ?>><?= e($office['name']) ?></option>
-          <?php endforeach; ?>
+          <?= office_options($offices, (int)($admin['office_id'] ?? 0)) ?>
         </select>
       </div>
       <div class="field" style="margin-bottom:10px;">

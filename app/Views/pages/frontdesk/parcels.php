@@ -1,4 +1,5 @@
 <?php if (isset($page)): ?>
+<?= component('booking/parcel-confirmation') ?>
 <nav>
   <?php foreach (['all'=>'All mine','sent'=>'Sent by me','received'=>'Received by me'] as $key=>$label): ?>
     <a class="<?= $mode===$key?'admin-btn':'admin-logout' ?>" href="?mode=<?= $key ?>"><?= $label ?></a>
@@ -16,7 +17,7 @@
 <thead><tr><th>Code</th><th>Recipient</th><th>Journey</th><th>Status</th><th><?= isset($page)?'My activity':'Release' ?></th></tr></thead>
 <tbody>
 <?php foreach (array_slice($parcels,0,isset($page)?50:null) as $p): ?>
-<tr><td><?= e($p['parcel_code']) ?></td><td><?= e($p['recipient_name']) ?></td><td><?= e($p['origin'].' → '.$p['destination']) ?></td>
+<tr><td><?= e($p['parcel_code']) ?><br><?= e($p['item_name']) ?></td><td><?= e($p['recipient_name']) ?></td><td><?= e($p['origin'].' → '.$p['destination']) ?></td>
 <td><?= e($p['status']) ?></td><td>
 <?php if (isset($page)): ?>
 <?php if ((int)$p['received_by']===(int)$_SESSION['admin_id']): ?>

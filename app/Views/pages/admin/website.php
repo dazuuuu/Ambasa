@@ -17,7 +17,7 @@ $image = $entry['image_path'] ?? ($home ? Website::HERO : null);
     <?= csrf_field() ?>
     <input type="hidden" name="section" value="<?= $kind ?>">
     <input type="hidden" name="id" value="<?= (int) ($entry['id'] ?? 0) ?>">
-    <h2><?= $home ? 'Homepage banner' : ((!empty($entry['id']) ? 'Edit ' : 'New ') . $label) ?></h2>
+    <h2><?= $home ? 'Homepage hero' : ((!empty($entry['id']) ? 'Edit ' : 'New ') . $label) ?></h2>
     <?php if ($error): ?><p class="admin-auth-error" role="alert"><?= e($error) ?></p><?php endif; ?>
     <div class="field"><label for="title"><?= $home ? 'Headline' : ($service ? 'Service name' : 'Post title') ?></label>
       <input id="title" name="title" maxlength="150" required value="<?= e($entry['title'] ?? '') ?>">
@@ -31,7 +31,7 @@ $image = $entry['image_path'] ?? ($home ? Website::HERO : null);
       <textarea id="body" rows="<?= $kind === 'blog' ? 14 : 5 ?>" name="body" maxlength="<?= $home ? 500 : ($service ? 1000 : 50000) ?>" required><?= e($entry['body'] ?? '') ?></textarea>
     </div>
     <div class="field">
-      <label for="photo"><?= $home ? 'Banner' : 'Cover' ?> image · JPEG, PNG or WebP, up to 5 MB</label>
+      <label for="photo"><?= $home ? 'Hero' : 'Cover' ?> image · JPEG, PNG or WebP, up to 5 MB</label>
       <input type="file" name="image" id="photo" accept="image/jpeg,image/png,image/webp">
     </div>
     <?php if (!empty($entry['image_path'])): ?>
@@ -55,7 +55,26 @@ $image = $entry['image_path'] ?? ($home ? Website::HERO : null);
       <div class="admin-card-title">Image preview</div>
       <img alt="Selected photo" <?= $image ? 'src="' . e($image) . '"' : '' ?>>
     </div>
-    <?php if (!$home): ?>
+    <?php if ($home): ?>
+      <form class="admin-card" method="post" action="/admin/website" enctype="multipart/form-data">
+        <?= csrf_field() ?>
+        <input type="hidden" name="section" value="home">
+        <input type="hidden" name="action" value="logo">
+        <h2>Website logo</h2>
+        <p>Shown in the website header and footer.</p>
+        <img id="logoPreview" src="<?= e(Website::logo()) ?>" alt="Website logo preview"
+             style="display:block;width:100%;height:92px;object-fit:contain;background:#11233a;padding:14px;margin:14px 0;border-radius:8px">
+        <div class="field">
+          <label for="logo">JPEG, PNG or WebP · up to 5 MB</label>
+          <input id="logo" name="logo" type="file" accept="image/jpeg,image/png,image/webp">
+          <small>Use a transparent PNG to keep the background clear.</small>
+        </div>
+        <?php if (Website::logo()!==Website::LOGO): ?>
+          <label><input type="checkbox" name="restore_logo"> Restore original logo</label>
+        <?php endif; ?>
+        <div class="website-tabs"><button class="admin-btn">Update logo</button></div>
+      </form>
+    <?php else: ?>
       <div class="admin-card">
         <div class="website-tabs"><h2><?= Website::SECTIONS[$kind] ?></h2><a class="admin-logout" href="<?= $base ?>">+ New <?= $label ?></a></div>
         <?php if (!$entries): ?><p>No saved <?= $label ?>s yet.</p><?php endif; ?>
@@ -71,20 +90,23 @@ $image = $entry['image_path'] ?? ($home ? Website::HERO : null);
 </div>
 <script>
 (() => {
-  const preview = document.getElementById('photoPreview');
-  const img = preview.querySelector('img');
-  const original = img.getAttribute('src');
-  const remove = document.querySelector('[name="remove_image"]');
-  const file = document.getElementById('photo');
-  let url;
-  function update() {
-    if (url) URL.revokeObjectURL(url);
-    url = file.files[0] ? URL.createObjectURL(file.files[0]) : null;
-    const src = url || (remove?.checked ? <?= $home ? json_encode(Website::HERO) : 'null' ?> : original);
-    preview.hidden = !src;
-    if (src) img.src = src;
+  function bindPreview(file, img, remove, fallback) {
+    if (!file) return;
+    const original = img.getAttribute('src');
+    let url;
+    function update() {
+      if (url) URL.revokeObjectURL(url);
+      url = file.files[0] ? URL.createObjectURL(file.files[0]) : null;
+      const src = url || (remove?.checked ? fallback : original);
+      if (img.parentElement.id === 'photoPreview') img.parentElement.hidden = !src;
+      if (src) img.src = src;
+    }
+    file.addEventListener('change', update);
+    remove?.addEventListener('change', update);
   }
-  file.addEventListener('change', update);
-  remove?.addEventListener('change', update);
+  bindPreview(document.getElementById('photo'), document.querySelector('#photoPreview img'),
+    document.querySelector('[name="remove_image"]'), <?= $home ? json_encode(Website::HERO) : 'null' ?>);
+  bindPreview(document.getElementById('logo'), document.getElementById('logoPreview'),
+    document.querySelector('[name="restore_logo"]'), <?= json_encode(Website::LOGO) ?>);
 })();
 </script>

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/../../app/Services/RecordCleanup.php';
 use App\Services\OfficeFinance;
 require __DIR__.'/../../app/Services/ExpenseLedger.php';
 require __DIR__.'/../../app/Services/OfficeFinance.php';
@@ -28,10 +29,14 @@ function verifyOfficeFinance(bool $ok): void {
     if (!$ok) throw new RuntimeException('Office finance assertion failed');
 }
 $day='2025-01-01';
+$db->exec("ALTER TABLE trip_passengers ADD id INT, ADD payment_method TEXT");
+$db->exec("ALTER TABLE trip_passengers ADD amount INT; CREATE TEMPORARY TABLE retained_ticket_sales LIKE trip_passengers");
 $report=OfficeFinance::report($db,3,$day,$day,0);
 verifyOfficeFinance($report['totals']['net']===21055 && $report['totals']['gross']===25555);
 verifyOfficeFinance($report['branches'][0]['totals']['approved']===500);
-verifyOfficeFinance($report['branches'][2]['days'][$day]['online']===8000);
+verifyOfficeFinance(array_key_last($report['branches'])==='online');
+verifyOfficeFinance($report['branches']['online']['days'][$day]['online']===8000);
+verifyOfficeFinance($report['branches'][2]['totals']['online']===0);
 $manager=OfficeFinance::report($db,1,$day,$day,2);
 verifyOfficeFinance(array_keys($manager['branches'])===[1] && $manager['totals']['net']===13555);
 verifyOfficeFinance($manager['totals']['pending']===5000 && $manager['totals']['handover']===13555);

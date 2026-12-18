@@ -6,22 +6,28 @@ use DomainException;
 
 final class RouteStops
 {
+    public static function formatFare(float $price): string
+    {
+        return number_format($price, $price === floor($price) ? 0 : 2);
+    }
+
     public static function endpoints(PDO $db, int $from, int $to): array
     {
-        $stmt = $db->prepare('SELECT id,name FROM offices WHERE is_major=1 AND id IN (?,?)');
+        $stmt = $db->prepare('SELECT * FROM offices WHERE is_major=1 AND id IN (?,?)');
         $stmt->execute([$from,$to]);
-        $names = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        $names = [];
+        foreach ($stmt as $office) $names[$office['id']] = ($office['main_location'] ?? '') ?: $office['name'];
         if ($from === $to || !isset($names[$from],$names[$to])) {
             throw new DomainException('Select two different major offices.');
         }
         return [$names[$from],$names[$to]];
     }
 
-    public static function replace(PDO $db, int $route, array $choices, array $prices): void
+    public static function replace(PDO $db, int $route, array $choices, array $prices, array $onward = []): void
     {
         $db->prepare('DELETE FROM route_stops WHERE route_id=?')->execute([$route]);
         $insert = $db->prepare('INSERT INTO route_stops
-            (route_id,office_id,pickup_point_id,stop_name,stop_order,price) VALUES (?,?,?,?,?,?)');
+            (route_id,office_id,pickup_point_id,stop_name,stop_order,price,pickup_price) VALUES (?,?,?,?,?,?,?)');
         $seen = [];
         foreach ($choices as $index=>$choice) {
             if ($choice === '') continue;
@@ -42,17 +48,21 @@ final class RouteStops
             if (!preg_match('/^\d{1,6}(\.\d{1,2})?$/D',$price) || $price <= 0) {
                 throw new DomainException("Enter a positive fare for $name.");
             }
+            $next = trim((string)($onward[$index] ?? ''));
+            if ($next !== '' && (!preg_match('/^\d{1,6}(\.\d{1,2})?$/D',$next) || $next <= 0)) {
+                throw new DomainException("Enter a positive onward fare from $name.");
+            }
             $key = mb_strtolower($name);
             if (isset($seen[$key])) throw new DomainException("Choose $name only once.");
             $seen[$key] = true;
-            $insert->execute([$route,$point ? null : $id,$point ? $id : null,$name,count($seen),$price]);
+            $insert->execute([$route,$point ? null : $id,$point ? $id : null,$name,count($seen),$price,$next === '' ? null : $next]);
         }
     }
 
     // A named point uses the matching stop office for parcel collection and arrival alerts.
     public static function list(PDO $db, int $route): array
     {
-        $stmt = $db->prepare("SELECT s.office_id,s.pickup_point_id,s.price,
+        $stmt = $db->prepare("SELECT s.office_id,s.pickup_point_id,s.price,s.pickup_price,
                 COALESCE(o.name,p.name) AS name,
                 COALESCE(o.id,(SELECT MIN(m.id) FROM offices m WHERE m.is_major=0
                     AND m.name=p.name HAVING COUNT(*)=1)) AS collection_id
@@ -66,6 +76,7 @@ final class RouteStops
         foreach ($stmt as $row) {
             $key = $row['office_id'] ? 'office_'.$row['office_id'] : 'point_'.$row['pickup_point_id'];
             $stops[$key] = ['key'=>$key,'name'=>$row['name'],'price'=>(float)$row['price'],
+                'pickup_price'=>(float)($row['pickup_price'] ?? $row['price']),
                 'office_id'=>$row['collection_id'] ? (int)$row['collection_id'] : null];
         }
         return $stops;
@@ -78,7 +89,7 @@ final class RouteStops
         $price = (float)$route['price'];
         if ($pickup !== 'direct') {
             $start = $stops[$pickup] ?? throw new DomainException('Choose a pickup on this route.');
-            $price = $start['price'];
+            $price = $start['pickup_price'] ?? $start['price'];
         }
         if ($dropoff !== 'direct') {
             $end = $stops[$dropoff] ?? throw new DomainException('Choose a drop-off on this route.');

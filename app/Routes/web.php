@@ -1,4 +1,5 @@
 <?php
+use App\Services\TripSeats;
 
 /**
  * Public site routes. Loaded by Application::loadRoutes() with $router
@@ -70,7 +71,7 @@ $bookedSeats = function (int $tripId) use ($expireStalePending): array {
     $expireStalePending($tripId);
 
     $stmt = Database::connection()->prepare(
-        'SELECT seat_number FROM trip_passengers WHERE trip_id = :trip AND payment_status != "failed"'
+        'SELECT seat_number FROM trip_passengers WHERE trip_id = :trip AND payment_status = "paid"'
     );
     $stmt->execute(['trip' => $tripId]);
 
@@ -134,10 +135,10 @@ $router->get('/book/results', function ($request) use ($fetchPublicSegments) {
 
     $trips = [];
     $pdo = Database::connection();
-    $run = $pdo->prepare("SELECT t.id FROM trips t JOIN routes r ON r.id=t.route_id
+    $run = $pdo->prepare("SELECT t.id FROM trips t JOIN routes r ON r.id=t.route_id JOIN buses b ON b.id=t.bus_id
         WHERE t.route_id=? AND t.travel_date=? AND t.status='scheduled' AND t.price>0
           AND t.office_id=r.office_id AND t.arrival_office_id=r.arrival_office_id
-        ORDER BY t.departure_time LIMIT 1");
+        ORDER BY t.departure_time,t.id LIMIT 1");
     foreach ($fetchPublicSegments() as $segment) {
         if ($segment['from'] !== $from || $segment['to'] !== $to) continue;
         $run->execute([$segment['route_id'],$date]);
@@ -193,7 +194,7 @@ $router->get('/book/{trip}/seats', function ($request, $params) use ($findTrip, 
         'booked' => $bookedSeats((int) $trip['id']),
         'reserved' => $reservedSeats((int) $trip['id']),
         'locked' => array_values(array_filter(array_map('intval', explode(',', (string) $trip['locked_seats'])))),
-        'error' => null,
+        'error' => ($request->input('error') === 'seat_changed') ? 'Seat availability changed. Please choose your seats again.' : null,
         'pickup'=>$pickup, 'drop'=>$drop, 'segment'=>$segment,
         'fareDestinations' => $fareDestinations,
     ]);
@@ -208,7 +209,7 @@ $router->post('/book/{trip}/seats', function ($request, $params) use ($findTrip,
     $trip = $findTrip((int) $params['trip']);
     if (!$trip) { http_response_code(404); exit('Trip not found.'); }
     $layout = $trip ? BusLayout::decode($trip['seat_layout'] ?? null, (int) $trip['total_seats']) : ['rows' => 0, 'cols' => 0, 'seats' => []];
-    $validSeatNumbers = array_column($layout['seats'], 'number');
+    $validSeatNumbers = array_keys(BusLayout::labels($layout));
     $seats = array_values(array_unique(array_map('intval', (array) $request->input('seats', []))));
     $booked = $bookedSeats((int) $trip['id']);
     $reserved = $reservedSeats((int) $trip['id']);
@@ -224,7 +225,7 @@ $router->post('/book/{trip}/seats', function ($request, $params) use ($findTrip,
         exit(e($error->getMessage()));
     }
 
-    $invalid = array_intersect($seats, array_merge($booked, $locked));
+    $invalid = array_intersect($seats, array_merge($booked, $reserved, $locked));
     $unknown = array_diff($seats, $validSeatNumbers);
 
     if (!$trip || empty($seats) || !empty($invalid) || !empty($unknown)) {
@@ -385,6 +386,12 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
     $pdo = Database::connection();
 
     $pdo->beginTransaction();
+    if (!TripSeats::available($pdo, (int)$trip['id'], $seats)) {
+        $pdo->rollBack();
+        unset($_SESSION['booking_selection']);
+        header('Location: /book/' . (int)$trip['id'] . '/seats?error=seat_changed');
+        exit;
+    }
     // The parcel section is captured once for the whole group (not per
     // passenger); it's recorded on the first passenger row for the existing
     // admin travel-list display, and as line items for the office to price.
@@ -585,13 +592,26 @@ $router->post('/book/mpesa/callback', function ($request) {
 
     if ($checkoutId && $resultCode === 0) {
         $receiptNo = null;
+        $paid = null;
         foreach (($stkCallback['CallbackMetadata']['Item'] ?? []) as $item) {
+            if (($item['Name'] ?? '') === 'Amount') $paid = $item['Value'] ?? null;
             if (($item['Name'] ?? '') === 'MpesaReceiptNumber') {
                 $receiptNo = $item['Value'];
             }
         }
 
         $pdo = Database::connection();
+        if (is_string($checkoutId) && is_string($receiptNo) && $receiptNo!=='' && is_numeric($paid)) {
+            // A single prompt covers all the parcel receipts in this booking.
+            $charge = $pdo->prepare("SELECT SUM(cost) FROM parcels WHERE mpesa_checkout_id=? AND payment_method='mpesa'");
+            $charge->execute([$checkoutId]);
+            $expected = $charge->fetchColumn();
+            if ($expected!==null && (float)$expected===(float)$paid) {
+                $pdo->prepare("UPDATE parcels SET payment_status='paid',amount_paid=cost,mpesa_receipt=?
+                    WHERE mpesa_checkout_id=? AND payment_method='mpesa' AND payment_status='pending'")
+                    ->execute([$receiptNo,$checkoutId]);
+            }
+        }
         $pdo->prepare(
             'UPDATE trip_passengers SET payment_status = "paid", payment_method = "mpesa", mpesa_receipt = :receipt, amount_paid = amount
              WHERE mpesa_checkout_id = :checkout'

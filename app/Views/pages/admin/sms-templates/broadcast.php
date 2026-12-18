@@ -32,9 +32,7 @@
       <div class="field" style="margin-bottom:14px;">
         <label>Office</label>
         <select name="office_id">
-          <?php foreach ($offices as $o): ?>
-            <option value="<?= (int) $o['id'] ?>"><?= e($o['name']) ?></option>
-          <?php endforeach; ?>
+          <?= office_options($offices, null) ?>
         </select>
       </div>
       <div class="field" style="margin-bottom:14px;">

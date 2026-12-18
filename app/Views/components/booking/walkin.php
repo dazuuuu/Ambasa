@@ -1,32 +1,64 @@
-<div class="admin-card">
-  <div class="admin-card-title">Register Walk-in Passenger</div>
-  <h3 style="font-size:1rem; margin:4px 0 18px; text-transform:none;">Office booking</h3>
-
-  <?php if (($_GET['error'] ?? '') === 'duplicate_passenger'): ?>
-    <div class="admin-auth-error" style="margin-bottom:16px;">This passenger already has a seat on this trip — check the travel list above.</div>
+<?php
+$canLock = $trip['status'] === 'scheduled' && \App\Services\TripSeats::canLock();
+$passengerSeats = array_filter($layout['seats'], fn($seat) => empty($seat['staff']));
+$openCount = count(array_diff(array_column($passengerSeats, 'number'), $booked, $reserved, $locked));
+?>
+<div class="admin-card" style="margin-bottom:20px;">
+  <div id="seatMap" class="seat-map-actions">
+    <div class="admin-card-title">Seat map</div>
+    <?php if ($canLock): ?>
+      <button type="button" class="admin-btn" id="toggleSeatLocks" aria-controls="lockSeatForm walkinSeatPicker" aria-pressed="false">Lock seats</button>
+    <?php endif; ?>
+  </div>
+  <div class="seat-counts">
+    <span><?= $openCount ?> open</span><span><?= count($booked) ?> booked</span>
+    <span><?= count($reserved) ?> reserved</span><span><?= count($locked) ?> locked</span>
+  </div>
+  <?php if (($_GET['error'] ?? '') === 'seat_changed'): ?>
+    <p role="alert" class="admin-auth-error">Seat availability changed. Review the updated map and try again.</p>
   <?php endif; ?>
+  <?php if ($locked && $lockedComment): ?>
+    <p><strong>Lock note</strong> <?= e($lockedComment) ?></p>
+  <?php endif; ?>
+  <?php if (isset($_GET['locks_saved'])): ?>
+    <p role="status">Seat locks saved for this departure.</p>
+  <?php endif; ?>
+  <p id="seatInstructions">Choose open seats to book or reserve for a walk-in passenger.</p>
+  <div style="overflow-x:auto; margin-top:6px;" id="walkinSeatPicker">
+    <?= component('shared/seat-bus', [
+        'layout' => $layout,
+        'booked' => $booked,
+        'reserved' => $reserved,
+        'locked' => $locked,
+        'selected' => [],
+        'interactive' => true,
+        'legend' => 'top',
+    ]) ?>
+  </div>
 
-  <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/add" id="walkinForm">
+  <?php if ($canLock): ?>
+    <form hidden method="post" action="/admin/bookings/trip/<?= (int)$trip['id'] ?>/lock-seats" id="lockSeatForm">
+      <?= csrf_field() ?>
+      <input type="hidden" name="lock_version" value="<?= \App\Services\TripSeats::version($trip) ?>">
+      <div id="lockSeatInputs"></div>
+      <p id="lockSummary" role="status"></p>
+      <label class="field">Lock note (optional)
+        <input name="comment" maxlength="255" value="<?= e($lockedComment ?? '') ?>">
+      </label>
+      <button type="submit" class="admin-btn">Save seat locks</button>
+    </form>
+  <?php endif; ?>
+  <form method="post" action="/admin/bookings/trip/<?= (int)$trip['id'] ?>/add" id="walkinForm">
     <?= csrf_field() ?>
-
+    <div id="walkinSeatInputs"></div>
+    <h3>Walk-in booking</h3>
+    <?php if (($_GET['error'] ?? '') === 'duplicate_passenger'): ?>
+      <p class="admin-auth-error">This passenger already has a seat on this trip. Check the passenger list for this trip.</p>
+    <?php endif; ?>
     <div class="field" style="margin-bottom:16px;">
-      <label>Seat(s) — click to select, one customer can take more than one</label>
-      <div id="walkinSeatInputs"></div>
-      <div style="overflow-x:auto; margin-top:6px;" id="walkinSeatPicker">
-        <?= component('shared/seat-bus', [
-            'layout' => $layout,
-            'booked' => $booked,
-            'reserved' => $reserved,
-            'locked' => $locked,
-            'selected' => [],
-            'interactive' => true,
-            'legend' => 'bottom',
-        ]) ?>
-      </div>
       <p id="walkinSeatSummary" style="margin:8px 0 0; font-size:0.84rem; color:var(--admin-text-soft);">No seats selected yet.</p>
     </div>
 
-    <div id="walkinPassengerFields"></div>
     <p id="walkinPassengerHint" style="margin:0 0 16px; font-size:0.84rem; color:var(--admin-text-soft);">Select a seat above to add their passenger details.</p>
 
     <div class="admin-row admin-row-2b" style="margin-bottom:16px;">
@@ -35,20 +67,22 @@
         <select name="pickup_key" id="walkinPickup" required>
           <option value="direct"><?= e($trip['origin']) ?></option>
           <?php foreach ($routeStops as $stop): ?>
-            <option value="<?= e($stop['key']) ?>" data-price="<?= $stop['price'] ?>"><?= e($stop['name']) ?> · KES <?= money($stop['price']) ?></option>
+            <option value="<?= e($stop['key']) ?>" data-price="<?= $stop['pickup_price'] ?>"><?= e($stop['name']) ?> · KES <?= \App\Services\RouteStops::formatFare($stop['pickup_price']) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
       <div class="field">
         <label>Drop-off</label>
         <select name="dropoff_key" id="walkinDropoff" required>
-          <option value="direct" data-price="<?= (float)$trip['price'] ?>"><?= e($trip['destination']) ?> · Direct KES <?= money($trip['price']) ?></option>
+          <option value="direct" data-price="<?= (float)$trip['price'] ?>"><?= e($trip['destination']) ?> · Direct KES <?= \App\Services\RouteStops::formatFare($trip['price']) ?></option>
           <?php foreach ($routeStops as $stop): ?>
-            <option value="<?= e($stop['key']) ?>" data-price="<?= $stop['price'] ?>"><?= e($stop['name']) ?> · KES <?= money($stop['price']) ?></option>
+            <option value="<?= e($stop['key']) ?>" data-price="<?= $stop['price'] ?>"><?= e($stop['name']) ?> · KES <?= \App\Services\RouteStops::formatFare($stop['price']) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
     </div>
+    <?= component('booking/stop-fares',['trip'=>$trip,'stops'=>$routeStops]) ?>
+    <div id="walkinPassengerFields"></div>
     <div>
       <div class="field">
         <label><input type="checkbox" name="has_luggage" value="1" id="walkinLuggage"> Has luggage</label>
@@ -78,8 +112,7 @@
         </div>
       </div>
       <div class="field">
-        <label>Parcel fee (KES)</label>
-        <input type="number" step="1" min="0" name="parcel_price">
+        <?= component('booking/parcel-price',['name'=>'parcel_price']) ?>
       </div>
     </div>
 
@@ -88,7 +121,7 @@
         <label>Payment method</label>
         <select name="payment_method" id="walkinMethod">
           <option value="cash">Cash</option>
-          <option value="mpesa">M-Pesa prompt<?= $mpesaEnabled ? '' : ' (simulated)' ?></option>
+          <option value="mpesa"><?= $mpesaEnabled ? 'M-Pesa prompt' : 'M-Pesa (record payment)' ?></option>
           <option value="manual">Record payment (reference)</option>
         </select>
       </div>
@@ -102,6 +135,7 @@
       </div>
     </div>
 
+    <?php if (!$mpesaEnabled) echo component('booking/manual-mpesa'); ?>
     <input type="hidden" name="action" id="walkinAction" value="pay">
     <div style="display:flex; gap:10px; flex-wrap:wrap;">
       <button type="submit" class="admin-btn" id="walkinPayBtn">Register &amp; Record Payment</button>
@@ -121,7 +155,11 @@
 (function () {
   const dropoffSelect = document.getElementById('walkinDropoff');
   const pickup = document.getElementById('walkinPickup');
+  const directLabel = dropoffSelect.options[0].text;
   pickup.onchange = () => {
+    dropoffSelect.options[0].text = pickup.selectedIndex
+      ? <?= json_encode($trip['destination'], JSON_HEX_TAG) ?> + ' · KES ' + Number(pickup.selectedOptions[0].dataset.price).toLocaleString()
+      : directLabel;
     [...dropoffSelect.options].forEach((opt,i) => opt.disabled = i > 0 && i <= pickup.selectedIndex);
     if (dropoffSelect.selectedOptions[0].disabled) dropoffSelect.selectedIndex = 0;
     render();
@@ -131,7 +169,7 @@
     const opt = dropoffSelect.options[dropoffSelect.selectedIndex];
     return opt ? parseFloat(opt.getAttribute('data-price')) || 0 : <?= (float) $trip['price'] ?>;
   }
-  const seats = document.querySelectorAll('#walkinSeatPicker .js-seatbus-seat:not([disabled])');
+  const seats = document.querySelectorAll('#walkinSeatPicker .js-seatbus-seat:is(.seatbus-open,.seatbus-locked)');
   const inputsBox = document.getElementById('walkinSeatInputs');
   const summary = document.getElementById('walkinSeatSummary');
   const passengerFields = document.getElementById('walkinPassengerFields');
@@ -268,22 +306,63 @@
 
   dropoffSelect.addEventListener('change', render);
 
-  seats.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const seat = parseInt(btn.dataset.seat, 10);
-      if (selected.has(seat)) {
-        selected.delete(seat);
-        btn.classList.remove('seatbus-selected');
-        btn.classList.add('seatbus-open');
-      } else {
-        selected.add(seat);
-        btn.classList.remove('seatbus-open');
-        btn.classList.add('seatbus-selected');
-      }
-      render();
-    });
-  });
+  const toggle = document.getElementById('toggleSeatLocks');
+  const lockForm = document.getElementById('lockSeatForm');
+  const originalLocks = new Set(<?= json_encode(array_values($locked)) ?>);
+  let locks = new Set(originalLocks);
+  let editing = false;
 
+  function updateMap() {
+    const labels = [];
+    const inputs = document.getElementById('lockSeatInputs');
+    if (editing) inputs.replaceChildren();
+    for (const btn of seats) {
+      const seat = Number(btn.dataset.seat);
+      const locked = locks.has(seat);
+      const state = locked ? 'locked' : selected.has(seat) ? 'selected' : 'open';
+      for (const key of ['locked','open','selected']) btn.classList.toggle('seatbus-' + key, key === state);
+      btn.disabled = locked && !editing;
+      btn.style.cursor = btn.disabled ? 'not-allowed' : 'pointer';
+      btn.setAttribute('aria-label', btn.textContent.trim() + ' · ' + state);
+      if (editing && locked) {
+        labels.push(btn.textContent.trim());
+        const field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = 'seat_number[]';
+        field.value = seat;
+        inputs.appendChild(field);
+      }
+    }
+    if (editing) document.getElementById('lockSummary').textContent =
+      labels.length ? 'Seats to keep locked · ' + labels.join(', ') : originalLocks.size ? 'Saving will unlock all seats.' : 'No seats selected for locking.';
+    if (toggle) {
+      toggle.disabled = selected.size > 0;
+      document.getElementById('seatInstructions').textContent = editing
+        ? 'Select open seats to lock them or locked seats to release them. Save to apply changes.'
+        : selected.size ? 'Clear your selection before managing seat locks.'
+        : 'Choose open seats to book or reserve for a walk-in passenger.';
+    }
+  }
+
+  if (toggle) toggle.onclick = () => {
+    editing = !editing;
+    locks = new Set(originalLocks);
+    lockForm.reset();
+    lockForm.hidden = !editing;
+    document.getElementById('walkinForm').hidden = editing;
+    toggle.textContent = editing ? 'Cancel lock changes' : 'Lock seats';
+    toggle.setAttribute('aria-pressed', String(editing));
+    updateMap();
+  };
+  seats.forEach(btn => btn.addEventListener('click', () => {
+    const seat = Number(btn.dataset.seat);
+    const target = editing ? locks : selected;
+    if (target.has(seat)) target.delete(seat);
+    else target.add(seat);
+    updateMap();
+    if (!editing) render();
+  }));
+  updateMap();
   render();
 })();
 
@@ -291,9 +370,11 @@ document.getElementById('walkinLuggage').addEventListener('change', function () 
   document.getElementById('walkinLuggageDesc').style.display = this.checked ? 'block' : 'none';
 });
 document.getElementById('walkinParcel').addEventListener('change', function () {
+  document.getElementById('parcel_price').disabled = !this.checked;
   document.getElementById('walkinParcelFields').style.display = this.checked ? 'block' : 'none';
 });
 document.getElementById('walkinMethod').addEventListener('change', function () {
+  document.getElementById('walkinAmountPaid').disabled = this.value === 'mpesa';
   document.getElementById('walkinAmountField').style.display = this.value === 'mpesa' ? 'none' : 'block';
   document.getElementById('walkinReferenceField').style.display = this.value === 'manual' ? 'block' : 'none';
 });

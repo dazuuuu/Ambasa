@@ -202,3 +202,23 @@ if (!function_exists('receipt_qr_url')) {
         return 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=' . urlencode($data);
     }
 }
+
+// Office IDs stay unique even when branches in different towns share a name.
+function office_options(array $offices, ?int $selected = null): string
+{
+    $groups = [];
+    foreach ($offices as $office) {
+        $groups[$office['main_location'] ?? 'Location not set'][] = $office;
+    }
+    ksort($groups, SORT_NATURAL | SORT_FLAG_CASE);
+    $html = '';
+    foreach ($groups as $town => $branches) {
+        $html .= '<optgroup label="'.e((string)$town).'">';
+        foreach ($branches as $branch) {
+            $id = (int)$branch['id'];
+            $html .= '<option value="'.$id.'"'.($selected === $id ? ' selected' : '').'>'.e($branch['name']).'</option>';
+        }
+        $html .= '</optgroup>';
+    }
+    return $html;
+}

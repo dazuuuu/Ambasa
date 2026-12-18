@@ -29,7 +29,6 @@ $fare = $segment['price'];
             'locked' => $locked,
             'selected' => [],
             'interactive' => true,
-            'hideStaffSeat' => true,
             'legend' => 'bottom',
         ]) ?>
       </div>
@@ -54,14 +53,15 @@ $fare = $segment['price'];
             <label><?= $label ?></label>
             <select name="<?= $field ?>" id="<?= $boarding ? 'bkPickup' : 'bkFareDestination' ?>">
               <option value="direct" data-price="<?= (float)$trip['price'] ?>"><?= e($boarding ? $trip['origin'] : $trip['destination']) ?></option>
-              <?php foreach ($fareDestinations as $key=>$item): ?>
-                <option value="<?= e($key) ?>" data-price="<?= $item['price'] ?>" <?= ($boarding ? $pickup : $drop) === $key ? 'selected' : '' ?>>
-                  <?= e($item['name']) ?> · KES <?= money($item['price']) ?>
+              <?php foreach ($fareDestinations as $key=>$item): $optionFare = $boarding ? $item['pickup_price'] : $item['price']; ?>
+                <option value="<?= e($key) ?>" data-price="<?= $optionFare ?>" <?= ($boarding ? $pickup : $drop) === $key ? 'selected' : '' ?>>
+                  <?= e($item['name']) ?> · KES <?= \App\Services\RouteStops::formatFare($optionFare) ?>
                 </option>
               <?php endforeach; ?>
             </select>
           </div>
         <?php endforeach; ?>
+        <?= component('booking/stop-fares',['trip'=>$trip,'stops'=>$fareDestinations]) ?>
         <div id="bkSeatInputs"></div>
         <button type="submit" class="btn btn-accent btn-block" id="bkContinueBtn" disabled>Continue</button>
       </form>
@@ -78,6 +78,7 @@ window.BK_FARE = <?= (float) $fare ?>;
     [...drop.options].forEach((o,i) => o.disabled = i > 0 && i <= pickup.selectedIndex);
     if (drop.selectedOptions[0].disabled) drop.selectedIndex = 0;
     drop.options[0].dataset.price = pickup.selectedOptions[0].dataset.price;
+    drop.options[0].text = <?= json_encode($trip['destination'], JSON_HEX_TAG) ?> + ' · KES ' + Number(drop.options[0].dataset.price).toLocaleString('en-KE');
     drop.dispatchEvent(new Event('change'));
   }
   pickup.onchange = update;

@@ -1,15 +1,49 @@
-<?php /** @var array $offices */ ?>
+<?php
+/** @var array $offices */
+$majorOffices = array_filter($offices, static fn ($office) => $office['is_major']);
+?>
 <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
   <div class="admin-card-title" style="margin:0;">Offices</div>
+</div>
+
+<div class="admin-card" id="mainLocations" style="flex:none">
+  <div class="admin-card-title">Main locations</div>
+  <p style="margin:10px 0 14px"><?= $towns ? e(implode(' · ', $towns)) : 'Add your first location to start creating offices.' ?></p>
+  <form method="post" action="/admin/main-locations" style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">
+    <?= csrf_field() ?>
+    <div class="field" style="margin:0">
+      <label for="newLocation">Town or city</label>
+      <input id="newLocation" name="name" maxlength="100" required placeholder="e.g. Isiolo">
+    </div>
+    <button class="admin-btn" type="submit">Add main location</button>
+  </form>
 </div>
 
 <div class="admin-card" style="margin-bottom:20px;flex:none;">
   <?php if (empty($offices)): ?>
     <p style="color:var(--admin-text-soft); font-size:0.88rem;">No offices yet — add one below.</p>
   <?php else: ?>
-    <form id="removeOffices" method="post" action="/admin/offices/bulk-delete">
+    <?php if ($majorOffices): ?>
+      <div class="office-locations">
+        <strong>Major offices</strong>
+        <?php foreach ($majorOffices as $office): ?>
+          <a href="/admin/offices/<?= (int) $office['id'] ?>">
+            <?php if (!empty($office['main_location'])): ?>
+              <strong><?= e($office['main_location']) ?></strong> ·
+            <?php endif; ?>
+            <?= e($office['name']) ?>
+          </a>
+        <?php endforeach; ?>
+      </div>
+    <?php endif; ?>
+    <form class="office-actions" id="removeOffices" method="post" action="/admin/offices/bulk-delete">
       <?= csrf_field() ?>
-      <button class="admin-logout" type="submit" disabled style="width:auto">Delete selected (0)</button>
+      <button class="admin-btn" type="submit" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>
+        </svg>
+        <span>Delete selected (0)</span>
+      </button>
       <small>Offices with linked records will be kept.</small>
     </form>
     <div style="overflow-x:auto;">
@@ -20,7 +54,11 @@
         </tr>
       </thead>
       <tbody>
-        <?php foreach ($offices as $o): ?>
+        <?php $lastTown=null; foreach ($offices as $o):
+            $town=$o['main_location'] ?: 'Location not set';
+            if ($town !== $lastTown): ?>
+          <tr><th colspan="12" style="background:var(--admin-panel-alt);text-align:left"><?= e($town) ?></th></tr>
+          <?php endif; $lastTown=$town; ?>
           <tr>
             <td><input form="removeOffices" type="checkbox" name="office_ids[]" aria-label="Select <?= e($o['name']) ?>" value="<?= (int)$o['id'] ?>"></td>
             <td><a href="/admin/offices/<?= (int) $o['id'] ?>"><?= e($o['name']) ?></a></td>
@@ -53,12 +91,7 @@
       </div>
       <div class="field">
         <label for="town">Main location (town or city)</label>
-        <input id="town" name="main_location" list="towns" required maxlength="100" placeholder="e.g. Moyale" value="">
-        <datalist id="towns">
-          <?php foreach (array_unique(array_filter(array_column($offices,'main_location'))) as $town): ?>
-            <option value="<?= e($town) ?>"></option>
-          <?php endforeach; ?>
-        </datalist>
+        <?= component('admin/shared/location-select', ['towns'=>$towns, 'selected'=>'']) ?>
       </div>
       <div class="field">
         <label>Street / landmark</label>
@@ -85,11 +118,11 @@
     all.checked = count === boxes.length;
     all.indeterminate = count > 0 && !all.checked;
     button.disabled = !count;
-    button.textContent = 'Delete selected (' + count + ')';
+    button.querySelector('span').textContent = 'Delete selected (' + count + ')';
   }
   all.onchange = () => { boxes.forEach(box => box.checked = all.checked); refresh(); };
   boxes.forEach(box => box.onchange = refresh);
-  form.onsubmit = () => confirm('Permanently delete the selected unused offices?');
+  form.onsubmit = () => confirm('Permanently delete unused offices from the ' + boxes.filter(box => box.checked).length + ' selected? Offices with linked records will be kept.');
   refresh();
 })();
 </script>

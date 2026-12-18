@@ -17,7 +17,7 @@ $personalSales = function ($request) use ($requireAdmin) {
             exit('Choose a valid date range.');
         }
     }
-    $report = UserSales::report($db, $from, $to, $seller, 0);
+    $report = UserSales::report($db, $from, $to, $seller, 0, false, true);
     if ($request->path === '/admin/reports/daily.csv') {
         header('Content-Type: text/csv');
         header('Content-Disposition: attachment; filename="my-sales-' . $from . '-' . $to . '.csv"');

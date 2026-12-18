@@ -6,6 +6,7 @@ $title = $payments ? 'Daily user payments' : 'Daily user sales';
 $dates = date('M. j, Y', strtotime($fromDate));
 if ($toDate !== $fromDate) $dates .= ' – ' . date('M. j, Y', strtotime($toDate));
 $exportQuery = http_build_query([
+    'tab' => $tab ?? 'daily',
     'from' => $fromDate, 'to' => $toDate, 'staff_id' => $reportStaffId, 'office_id' => $reportOfficeId,
     'channel' => $onlineOnly ? 'online' : 'office', 'view' => $payments ? 'payments' : 'sales',
 ]);
@@ -23,7 +24,7 @@ $renderCells = static function (array $row) use ($columns): void {
 <section class="sales-sheet">
   <div class="sales-tools report-filter-card">
     <div class="sales-heading">
-      <div><h2><?= $title ?></h2><p>View <?= strtolower($title) ?> report.</p></div>
+      <div><h2><?= $title ?></h2><p><?= ($tab ?? 'daily') === 'daily' ? 'Includes personal totals retained after cleanup.' : 'Current financial records only.' ?></p></div>
       <div class="sales-actions">
         <button type="button" onclick="window.print()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6z"/></svg>Print
@@ -48,9 +49,7 @@ $renderCells = static function (array $row) use ($columns): void {
         </select></label>
         <label>Branch<select name="office_id_report" onchange="if (this.value === 'online') this.form.staff_id_report.value = '0'">
           <?php if (!$canViewOfficeReports): ?><option value="0">All</option><?php endif; ?>
-          <?php foreach ($officeList as $branch): ?>
-            <option value="<?= (int) $branch['id'] ?>" <?= !$onlineOnly && (int) $branch['id'] === $reportOfficeId ? 'selected' : '' ?>><?= e((empty($branch['main_location']) ? '' : $branch['main_location'].' · ').$branch['name']) ?></option>
-          <?php endforeach; ?>
+          <?= office_options($officeList, $onlineOnly ? null : $reportOfficeId) ?>
           <option value="online" <?= $onlineOnly ? 'selected' : '' ?>>Online</option>
         </select></label>
       </div>

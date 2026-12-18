@@ -18,7 +18,7 @@
   if (!seats.length) return;
 
   function money(n) {
-    return 'KSh ' + Math.round(n).toLocaleString();
+    return 'KSh ' + n.toLocaleString('en-KE', {maximumFractionDigits: 2});
   }
 
   function render() {
@@ -59,6 +59,7 @@
         btn.classList.remove('seatbus-open');
         btn.classList.add('seatbus-selected');
       }
+      btn.setAttribute('aria-label', btn.textContent.trim() + (selected.has(seat) ? ' · Selected' : ' · Open'));
       render();
     });
   });

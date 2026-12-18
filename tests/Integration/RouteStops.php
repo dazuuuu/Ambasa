@@ -6,7 +6,7 @@ require __DIR__.'/../../app/Services/RouteStops.php';
 $db = new PDO(getenv('TEST_MYSQL_DSN'),getenv('TEST_MYSQL_USER'),getenv('TEST_MYSQL_PASSWORD'));
 $db->exec("CREATE TEMPORARY TABLE offices (id INT, name VARCHAR(100), is_major INT);
     CREATE TEMPORARY TABLE pickup_points (id INT, name VARCHAR(100), price INT, route_id INT, is_active INT);
-    CREATE TEMPORARY TABLE route_stops (route_id INT,office_id INT,pickup_point_id INT,stop_name VARCHAR(100),stop_order INT,price INT);
+    CREATE TEMPORARY TABLE route_stops (route_id INT,office_id INT,pickup_point_id INT,stop_name VARCHAR(100),stop_order INT,price INT,pickup_price DECIMAL(8,2));
     INSERT INTO offices VALUES (1,'Biashara',1),(2,'Nairobi',1),(3,'Isiolo',0),(4,'Chaka',0);
     INSERT INTO pickup_points VALUES (5,'Isiolo',0,NULL,1),(6,'Outbound only',200,1,1)");
 
@@ -31,7 +31,8 @@ expectInvalid(fn()=>RouteStops::replace($db,2,['point:6'],[100]));
 expectInvalid(fn()=>RouteStops::replace($db,2,['office:1'],[100]));
 expectInvalid(fn()=>RouteStops::replace($db,2,['point:5'],[0]));
 expectInvalid(fn()=>RouteStops::replace($db,2,['office:3','point:5'],[200,300]));
-RouteStops::replace($db,1,['point:5','office:4'],[300,400]);
+RouteStops::replace($db,1,['point:5','office:4'],[300,400],[750,'']);
+verifySegment($db->query('SELECT pickup_price FROM route_stops WHERE route_id=1 AND stop_order=1')->fetchColumn()==750);
 RouteStops::replace($db,2,['office:4','point:5'],[150,250]);
 // MySQL temporary tables cannot be opened twice in the same query.
 // Read the ordered stop records directly to exercise both directions.

@@ -10,7 +10,6 @@
  * @var array $locked          Seat numbers office staff have blocked from sale.
  * @var array $selected        Seat numbers currently selected (interactive mode).
  * @var bool  $interactive     Clickable seats (public booking) vs read-only (admin view).
- * @var bool  $hideStaffSeat   Omit the front "STF" seat entirely (public/customer view).
  * @var string $legend         'top' or 'bottom'.
  */
 $layout = $layout ?? ['rows' => 0, 'cols' => 0, 'seats' => []];
@@ -19,13 +18,12 @@ $reserved = $reserved ?? [];
 $locked = $locked ?? [];
 $selected = $selected ?? [];
 $interactive = $interactive ?? false;
-$hideStaffSeat = $hideStaffSeat ?? false;
 $legend = $legend ?? 'bottom';
-$legendMarkup = '<span><i class="seatbus-dot seatbus-booked"></i> Already Booked</span>'
+$legendMarkup = '<span><i class="seatbus-dot seatbus-booked"></i> Booked</span>'
     . '<span><i class="seatbus-dot seatbus-reserved"></i> Reserved</span>'
     . ($interactive ? '<span><i class="seatbus-dot seatbus-selected"></i> Selected seat</span>' : '')
-    . '<span><i class="seatbus-dot seatbus-locked"></i> Locked seat</span>'
-    . '<span><i class="seatbus-dot seatbus-open"></i> Normal</span>';
+    . '<span><i class="seatbus-dot seatbus-locked"></i> Locked</span>'
+    . '<span><i class="seatbus-dot seatbus-open"></i> Open</span>';
 $rowCount = (int) $layout['rows'];
 ?>
 <div class="seatbus">
@@ -33,7 +31,9 @@ $rowCount = (int) $layout['rows'];
     <div class="seatbus-legend"><?= $legendMarkup ?></div>
   <?php endif; ?>
 
-  <?php $colTemplate = (int) $layout['cols'] === 5 ? '64px 64px 56px 64px 64px' : 'repeat(' . (int) $layout['cols'] . ', 64px)'; ?>
+  <?php
+  $cols = max(1,(int)$layout['cols']);
+  ?>
   <div class="seatbus-body">
     <div class="seatbus-withrows">
       <div class="seatbus-rownums" style="grid-template-rows: repeat(<?= $rowCount ?>, 32px);">
@@ -45,13 +45,10 @@ $rowCount = (int) $layout['rows'];
       <div class="seatbus-gridwrap">
         <div class="seatbus-front"><span>Front</span></div>
 
-        <div class="seatbus-grid" style="grid-template-columns: <?= $colTemplate ?>; grid-template-rows: repeat(<?= $rowCount ?>, 32px);">
+        <div class="seatbus-grid" style="grid-template-columns: repeat(<?= $cols ?>, minmax(36px, 1fr)); grid-template-rows: repeat(<?= $rowCount ?>, 32px);">
         <?php foreach ($layout['seats'] as $seat):
           $num = $seat['number'];
           $isStaff = !empty($seat['staff']);
-          if ($isStaff && $hideStaffSeat) {
-              continue;
-          }
           $isBooked = in_array($num, $booked, true);
           $isReserved = in_array($num, $reserved, true);
           $isLocked = in_array($num, $locked, true);
@@ -63,7 +60,8 @@ $rowCount = (int) $layout['rows'];
           <button type="button"
                   class="seatbus-seat <?= $status ?> <?= $isVip ? 'seatbus-vip' : '' ?> <?= ($interactive && !$isStaff) ? 'js-seatbus-seat' : '' ?>"
                   style="grid-column:<?= $seat['col'] + 1 ?>; grid-row:<?= $seat['row'] + 1 ?>;"
-                  data-seat="<?= $num ?>"
+                  aria-label="<?= e($seat['label'].' · '.ucfirst(substr($status, 8))) ?>"
+                  <?php if ($isStaff): ?>title="Staff only"<?php else: ?>data-seat="<?= $num ?>"<?php endif; ?>
                   <?= ($isStaff || !$interactive || $isTaken) ? 'disabled' : '' ?>>
             <span class="seatbus-seat-label"><?= e($seat['label']) ?></span>
           </button>
@@ -75,7 +73,6 @@ $rowCount = (int) $layout['rows'];
 
   <?php if ($legend === 'bottom'): ?>
     <div style="margin-top:8px;">
-      <p class="seatbus-legend-title">Seat type color representation</p>
       <div class="seatbus-legend"><?= $legendMarkup ?></div>
     </div>
   <?php endif; ?>

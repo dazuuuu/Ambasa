@@ -21,7 +21,7 @@ final class StaffRecords
             'received'=>'received_by=?',
             default=>'(recorded_by=? OR received_by=?)',
         };
-        $stmt = $db->prepare("SELECT id,parcel_code,recipient_name,origin,destination,amount_paid,
+        $stmt = $db->prepare("SELECT id,parcel_code,item_name,recipient_name,origin,destination,amount_paid,
             status,created_at,recorded_by,received_by,received_at FROM parcels WHERE $where
             ORDER BY IF(received_by=?,received_at,created_at) DESC,id DESC LIMIT 51 OFFSET ".(($page-1)*50));
         $stmt->execute(array_fill(0,substr_count($where,'?')+1,$seller));

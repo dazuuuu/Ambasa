@@ -30,11 +30,12 @@ final class OfficeFinance
 
         // Use the selling office, even when the passenger travels in the reverse direction.
         // Keep the original parcel receipt in gross. Its refund is recorded as an expense.
+        $tickets = RecordCleanup::TICKETS;
         $sql = "SELECT COALESCE(u.office_id,entries.fallback_office) branch, day_key, kind, ROUND(SUM(value_kes)*100) cents
             FROM (
                 SELECT IF(p.channel='online',NULL,p.created_by) seller, t.office_id fallback_office,
                     DATE(p.created_at) day_key, IF(p.channel='online','online','bookings') kind, p.amount_paid value_kes
-                FROM trip_passengers p JOIN trips t ON t.id=p.trip_id
+                FROM $tickets p JOIN trips t ON t.id=p.trip_id
                 WHERE p.created_at>=? AND p.created_at<? AND p.payment_status!='failed' AND p.amount_paid>0
                 UNION ALL
                 SELECT p.recorded_by,p.origin_office_id,DATE(p.created_at),'parcels',p.amount_paid
@@ -56,7 +57,14 @@ final class OfficeFinance
         $range = [$from,(new \DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d')];
         $query = $db->prepare($sql);
         $query->execute([...$range,...$range,...$range,...$range,...$range,$office,$office]);
+        $online = ['id'=>null,'main_location'=>'Online','name'=>'Website','totals'=>self::EMPTY,'days'=>[]];
         foreach ($query as $row) {
+            // Split only after the office access filter has been applied.
+            if ($row['kind'] === 'online') {
+                $online['days'][$row['day_key']] ??= self::EMPTY;
+                $online['days'][$row['day_key']]['online'] += (int)$row['cents'];
+                continue;
+            }
             $id = (int)$row['branch'];
             if (!isset($branches[$id])) {
                 if ($office) continue;
@@ -67,6 +75,7 @@ final class OfficeFinance
             $branches[$id]['days'][$day] ??= self::EMPTY;
             $branches[$id]['days'][$day][$row['kind']] += (int)$row['cents'];
         }
+        if (!$office || $online['days']) $branches['online'] = $online;
         $totals = self::EMPTY;
         foreach ($branches as &$branch) {
             foreach ($branch['days'] as &$day) {

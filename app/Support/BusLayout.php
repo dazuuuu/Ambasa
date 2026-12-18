@@ -20,12 +20,15 @@ class BusLayout
             if (is_array($data) && !empty($data['seats'])) {
                 $seats = [];
                 foreach (array_values($data['seats']) as $i => $seat) {
+                    $label = (string) ($seat['label'] ?? ($i + 1));
+                    $staff = !empty($seat['staff']) || strcasecmp(trim($label), 'STF') === 0;
                     $seats[] = [
                         'number' => $i + 1,
-                        'label' => (string) ($seat['label'] ?? ($i + 1)),
+                        'label' => $label,
+                        'staff' => $staff,
                         'row' => (int) ($seat['row'] ?? 0),
                         'col' => (int) ($seat['col'] ?? 0),
-                        'vip' => !empty($seat['vip']),
+                        'vip' => !$staff && !empty($seat['vip']),
                     ];
                 }
 
@@ -95,11 +98,12 @@ class BusLayout
         return ['rows' => $row, 'cols' => 5, 'seats' => $seats];
     }
 
-    /** @param array $layout from decode() @return array<int,string> seat number => label */
+    /** @param array $layout from decode() @return array<int,string> passenger seat number => label */
     public static function labels(array $layout): array
     {
         $labels = [];
         foreach ($layout['seats'] as $seat) {
+            if (!empty($seat['staff'])) continue;
             $labels[$seat['number']] = $seat['label'];
         }
 

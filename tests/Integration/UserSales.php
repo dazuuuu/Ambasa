@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/../../app/Services/RecordCleanup.php';
 // Run with TEST_MYSQL_DSN and TEST_MYSQL_USER set. All fixtures are connection-local.
 use App\Services\SeatTransfer;
 use App\Services\UserSales;
@@ -54,6 +55,7 @@ foreach ([
 SeatTransfer::transfer($db, $actor, 1, 'Old', 'New', '0700111226');
 checkSales((bool) $db->query("SELECT 1 FROM trip_passengers WHERE id=1 AND passenger_name='New'
     AND receipt_number='ABC' AND amount_paid=500 AND created_by=1")->fetchColumn());
+$db->exec("ALTER TABLE trip_passengers ADD amount INT; CREATE TEMPORARY TABLE retained_ticket_sales LIKE trip_passengers");
 $report = UserSales::report($db, $today, $today, 0, 0);
 checkSales(array_keys($report['groups']) === [1,2,3,'Online']);
 checkSales($report['totals']['banking'] == 1425 && $report['totals']['transfers'] == 1);

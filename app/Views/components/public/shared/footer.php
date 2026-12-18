@@ -2,7 +2,7 @@
   <div class="container">
     <div class="footer-grid">
       <div>
-        <img src="/assets/img/logo-ambasa-liner.png" alt="Ambasa Liner" style="height:34px; margin-bottom:16px;">
+        <img src="<?= e(\App\Services\Website::logo()) ?>" alt="Ambasa Liner" style="height:34px;max-width:100%;object-fit:contain; margin-bottom:16px;">
         <p>Ambasa Liner runs daily long-distance coach services on the
           Nairobi&ndash;Marsabit&ndash;Moyale corridor, with modern coaches, onboard
           entertainment and the easiest way to book a ticket online.</p>

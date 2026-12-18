@@ -1,52 +1,62 @@
 <?php
 /** @var array $customers, string $search */
+$days = [];
+$unique = 0;
+foreach ($customers as $customer) {
+    $days[$customer['activity_date']][] = $customer;
+    $unique = max($unique,(int)$customer['customer_number']);
+}
 ?>
-<div class="admin-card">
-  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
-    <div class="admin-card-title" style="margin:0;">Customers (<?= count($customers) ?>)</div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <form method="get" action="/admin/customers" style="display:flex; gap:8px;">
-        <input type="text" name="q" value="<?= e($search) ?>" placeholder="Search name or phone" style="padding:8px 12px; border-radius:8px; border:1px solid var(--admin-border);">
-        <button type="submit" class="admin-btn">Search</button>
+<style>
+.customer-directory {flex:none;min-width:0}
+.customer-directory .toolbar,.customer-directory form,.customer-directory h2 {display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.customer-directory .toolbar,.customer-directory h2 {justify-content:space-between}
+.customer-directory input {padding:10px 12px;border-radius:8px;border:1px solid var(--admin-border);background:var(--admin-panel);color:inherit;min-width:0;flex:1}
+.customer-directory .admin-logout {width:auto;padding:10px 14px}
+.customer-directory p,.customer-directory small {color:var(--admin-text-soft);font-size:.85rem;font-weight:400}
+.customer-directory h2 {font-size:1rem;margin:0 0 14px}
+.customer-directory section {margin-top:16px;break-inside:avoid}
+.customer-directory table {white-space:nowrap;font-variant-numeric:tabular-nums}
+.customer-directory tr>:nth-child(n+3) {text-align:right}
+.customer-directory th[scope=row] {font-weight:600}
+</style>
+<div class="customer-directory">
+  <div class="admin-card">
+    <div class="toolbar">
+      <div class="admin-card-title">Customers (<?= number_format($unique) ?>)</div>
+      <form method="get" action="/admin/customers">
+        <input type="search" name="q" value="<?= e($search) ?>" aria-label="Search name or phone" placeholder="Search name or phone">
+        <button class="admin-btn">Search</button>
+        <?php if ($search !== ''): ?><a href="/admin/customers">Clear</a><?php endif; ?>
+        <a href="/admin/customers/export.xlsx<?= $search !== '' ? '?q=' . urlencode($search) : '' ?>" class="admin-logout">Download Excel</a>
       </form>
-      <a href="/admin/customers/export.xlsx<?= $search !== '' ? '?q=' . urlencode($search) : '' ?>" class="admin-logout" style="width:auto; padding:10px 16px; text-decoration:none;">Download Excel</a>
     </div>
+    <p>Customers appear on each date a booking or parcel was recorded. Daily spending includes tickets and parcels sent.</p>
+    <?php if (!$days): ?><p>No customers found.</p><?php endif; ?>
   </div>
-
-  <p style="color:var(--admin-text-soft); font-size:0.84rem; margin:0 0 16px;">
-    Everyone who has travelled with us, or sent/received a parcel — combined into one directory by name and phone.
-  </p>
-
-  <?php if (empty($customers)): ?>
-    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No customers found.</p>
-  <?php else: ?>
-    <div style="overflow-x:auto;">
-    <table class="admin-table">
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Phone</th>
-          <th>Trips</th>
-          <th>Parcels Sent</th>
-          <th>Parcels Received</th>
-          <th>Total Spent (Trips)</th>
-          <th>Last Activity</th>
-        </tr>
-      </thead>
-      <tbody>
-        <?php foreach ($customers as $c): ?>
-          <tr>
-            <td><?= e($c['name']) ?></td>
-            <td><?= e($c['phone'] ?: '—') ?></td>
-            <td><?= (int) $c['trips'] ?></td>
-            <td><?= (int) $c['parcels_sent'] ?></td>
-            <td><?= (int) $c['parcels_received'] ?></td>
-            <td>KES <?= money($c['total_spent']) ?></td>
-            <td><?= e(date('d M Y', strtotime($c['last_activity']))) ?></td>
-          </tr>
-        <?php endforeach; ?>
-      </tbody>
-    </table>
-    </div>
-  <?php endif; ?>
+  <?php foreach ($days as $date=>$rows): ?>
+    <section class="admin-card">
+      <h2>
+        <time datetime="<?= e($date) ?>"><?= date('l, j F Y',strtotime($date)) ?></time>
+        <small><?= number_format(count($rows)) ?> <?= count($rows)===1?'customer':'customers' ?></small>
+      </h2>
+      <div style="overflow-x:auto">
+        <table class="admin-table">
+          <thead><tr><th>Name</th><th>Phone</th><th>Trips</th><th>Parcels sent</th><th>Parcels received</th><th>Daily spend (KES)</th></tr></thead>
+          <tbody>
+            <?php foreach ($rows as $c): ?>
+              <tr>
+                <th scope="row"><?= e($c['name']) ?></th>
+                <td><?= e($c['phone'] ?: '—') ?></td>
+                <td><?= (int)$c['trips'] ?></td>
+                <td><?= (int)$c['parcels_sent'] ?></td>
+                <td><?= (int)$c['parcels_received'] ?></td>
+                <td><?= number_format((float)$c['total_spent'],2) ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  <?php endforeach; ?>
 </div>

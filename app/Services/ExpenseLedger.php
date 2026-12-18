@@ -114,6 +114,7 @@ final class ExpenseLedger
                 grand_total=VALUES(grand_total),approved_expenses=VALUES(approved_expenses),net_collected=VALUES(net_collected),
                 collected_by=VALUES(collected_by),collected_at=NOW(),status='collected'");
             $save->execute([$seller,$office,$day,$sales['tickets'],$sales['parcels'],$sales['sales'],$cost/100,$net/100,$actor]);
+            Inbox::sales($db,$actor,$seller,$office,$day,$net/100,true);
             $db->commit();
         } catch (\Throwable $error) {
             $db->rollBack();

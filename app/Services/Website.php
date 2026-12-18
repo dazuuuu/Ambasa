@@ -7,7 +7,29 @@ use DomainException;
 
 final class Website
 {
-    public const SECTIONS = ['home' => 'Homepage', 'services' => 'Services', 'blog' => 'Blog'];
+    public const SECTIONS = ['home' => 'Hero & logo', 'services' => 'Services', 'blog' => 'Blog'];
+    public const LOGO = '/assets/img/logo-ambasa-liner.png';
+
+    public static function logo(): string
+    {
+        static $path;
+        return $path ??= setting('website_logo_path', self::LOGO);
+    }
+
+    public static function saveLogo(?array $file, bool $restore): void
+    {
+        $previous = setting('website_logo_path',self::LOGO);
+        $upload = self::upload($file,true);
+        if (!$upload && !$restore) throw new DomainException('Choose a website logo first.');
+        try {
+            set_setting('website_logo_path',$upload ?? self::LOGO);
+        } catch (\Throwable $error) {
+            if ($upload) self::removeImage($upload);
+            throw $error;
+        }
+        if ($previous !== self::LOGO) self::removeImage($previous);
+    }
+
     public const HERO = '/assets/img/bus-hero.jpg';
 
     public static function find(string $kind, int $id, bool $public = true): ?array
@@ -73,12 +95,12 @@ final class Website
 
     private static function removeImage(string $path): void
     {
-        if (preg_match('~^/uploads/website/[a-f0-9]{32}\.jpg$~D', $path)) {
+        if (preg_match('~^/uploads/website/[a-f0-9]{32}\.(?:jpg|png)$~D', $path)) {
             @unlink(BASE_PATH . '/public' . $path);
         }
     }
 
-    private static function upload(?array $file): ?string
+    private static function upload(?array $file, bool $logo=false): ?string
     {
         if (!$file || $file['error'] === UPLOAD_ERR_NO_FILE) return null;
         if ($file['error'] !== UPLOAD_ERR_OK || $file['size'] > 5 * 1024 * 1024 || !is_uploaded_file($file['tmp_name'])) {
@@ -91,16 +113,22 @@ final class Website
         }
         $source = @imagecreatefromstring(file_get_contents($file['tmp_name']));
         if (!$source) throw new DomainException('Unable to read this image.');
-        $scale = min(1, 1920 / max($info[0], $info[1]));
+        $scale = min(1, ($logo ? 960 : 1920) / max($info[0], $info[1]));
         $w = max(1, (int) round($info[0] * $scale));
         $h = max(1, (int) round($info[1] * $scale));
         $photo = imagecreatetruecolor($w, $h);
-        imagefill($photo, 0, 0, imagecolorallocate($photo, 255, 255, 255));
+        if ($logo) {
+            imagealphablending($photo,false);
+            imagesavealpha($photo,true);
+        } else {
+            imagefill($photo, 0, 0, imagecolorallocate($photo, 255, 255, 255));
+        }
         imagecopyresampled($photo, $source, 0, 0, 0, 0, $w, $h, $info[0], $info[1]);
-        $path = '/uploads/website/' . bin2hex(random_bytes(16)) . '.jpg';
+        $path = '/uploads/website/' . bin2hex(random_bytes(16)) . ($logo ? '.png' : '.jpg');
         $dest = BASE_PATH . '/public' . $path;
         $dir = dirname($dest);
-        if ((!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) || !@imagejpeg($photo, $dest, 85)) {
+        if ((!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) || !($logo ? @imagepng($photo,$dest) : @imagejpeg($photo, $dest, 85))) {
+            @unlink($dest);
             throw new DomainException('Could not save the image. Check the website upload directory.');
         }
         return $path;

@@ -7,8 +7,6 @@ $dropoffPoints = $dropoffPoints ?? [];
 $pickupPointFares = $pickupPointFares ?? [];
 $isOwnOfficeTrip = $isOwnOfficeTrip ?? false;
 $myOfficeName = $myOfficeName ?? null;
-$allSeatNumbers = array_column($layout['seats'], 'number');
-$freeSeats = array_diff($allSeatNumbers, $booked, $reserved, $locked);
 $stopOffices = $stopOffices ?? [];
 $canMarkDeparted = ($_SESSION['admin_role'] ?? null) === 'superadmin'
     || in_array('mark_departed', $_SESSION['admin_permissions'] ?? [], true);
@@ -29,7 +27,6 @@ $canEndTrip = in_array($_SESSION['admin_account_type'] ?? '', ['admin', 'superad
       <p style="color:var(--admin-text-soft); font-size:0.88rem; margin:0;">
         <?= e(date('l, j F Y', strtotime($trip['travel_date']))) ?> &middot;
         Departs <?= e(date('H:i', strtotime($trip['departure_time']))) ?> &middot;
-        <?= count($booked) ?>/<?= (int) $trip['total_seats'] ?> seats booked (<?= count($reserved) ?> reserved, unpaid) &middot;
         Fare KES <?= money($trip['price']) ?>
         <?php if ($trip['status'] === 'departed'): ?> &middot; <span style="color:var(--admin-blue, #2563eb); font-weight:700;">Departed <?= $trip['actual_departure_at'] ? e(date('H:i', strtotime($trip['actual_departure_at']))) : '' ?></span>
         <?php elseif ($trip['status'] === 'arrived'): ?> &middot; <span style="color:var(--admin-green); font-weight:700;">Arrived</span><?php endif; ?>
@@ -52,72 +49,9 @@ $canEndTrip = in_array($_SESSION['admin_account_type'] ?? '', ['admin', 'superad
       <?php endif; ?>
     </div>
   </div>
-
-  <div style="overflow-x:auto; padding-top:10px;">
-    <?= component('shared/seat-bus', [
-        'layout' => $layout,
-        'booked' => $booked,
-        'reserved' => $reserved,
-        'locked' => $locked,
-        'selected' => [],
-        'interactive' => false,
-        'legend' => 'bottom',
-    ]) ?>
-  </div>
-  <?php if ($locked && $lockedComment): ?>
-    <p style="margin:10px 0 0; font-size:0.84rem; color:var(--admin-pink);"><strong>Locked seats note:</strong> <?= e($lockedComment) ?></p>
-  <?php endif; ?>
 </div>
 
-<div class="admin-card" style="margin-bottom:20px;">
-  <div class="admin-card-title">Lock Seats</div>
-  <h3 style="font-size:1rem; margin:4px 0 14px; text-transform:none;">Block open seats from sale on this trip (mechanical fault, VIP hold, etc.) — untick a seat to unlock it again.</h3>
-
-  <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/lock-seats" id="lockSeatForm">
-    <?= csrf_field() ?>
-    <div id="lockSeatInputs"></div>
-    <div style="overflow-x:auto;" id="lockSeatPicker">
-      <?= component('shared/seat-bus', [
-          'layout' => $layout,
-          'booked' => $booked,
-          'reserved' => $reserved,
-          'selected' => $locked,
-          'interactive' => true,
-          'legend' => 'bottom',
-      ]) ?>
-    </div>
-    <div class="field" style="margin:14px 0;">
-      <label>Seat lock comment</label>
-      <input type="text" name="comment" value="<?= e($lockedComment ?? '') ?>" placeholder="e.g. Seat 5A — broken reclining mechanism">
-    </div>
-    <button type="submit" class="admin-logout" style="width:auto; padding:10px 16px; color:var(--admin-pink); border-color:var(--admin-pink);">Save Locked Seats</button>
-  </form>
-</div>
-
-<script>
-(function () {
-  const seats = document.querySelectorAll('#lockSeatPicker .js-seatbus-seat:not([disabled])');
-  const inputsBox = document.getElementById('lockSeatInputs');
-  function render() {
-    inputsBox.innerHTML = '';
-    document.querySelectorAll('#lockSeatPicker .seatbus-selected').forEach((btn) => {
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = 'seat_number[]';
-      input.value = btn.dataset.seat;
-      inputsBox.appendChild(input);
-    });
-  }
-  seats.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      btn.classList.toggle('seatbus-selected');
-      btn.classList.toggle('seatbus-open');
-      render();
-    });
-  });
-  render();
-})();
-</script>
+<?php require __DIR__.'/../../../components/booking/walkin.php'; ?>
 
 <?php if ($stopOffices): ?>
 <div class="admin-card" style="margin-bottom:20px;">
@@ -309,7 +243,6 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
   <?php endif; ?>
 </div>
 
-<?php require __DIR__.'/../../../components/booking/walkin.php'; ?>
 <div id="paxEditBackdrop" style="display:none; position:fixed; inset:0; background:rgba(11,22,36,0.5); z-index:50; align-items:center; justify-content:center;">
   <div class="admin-card" style="width:100%; max-width:360px;">
     <div class="admin-card-title" style="margin-bottom:14px;">Edit Passenger</div>
