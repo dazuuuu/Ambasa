@@ -3,17 +3,31 @@
 $error = $error ?? null;
 ?>
 <div class="admin-auth-logo">
-  <img src="/assets/img/logo-ambasa-liner.png" alt="Ambasa Liner">
+  <img src="/assets/img/logo-ambasa-liner.png?v=<?= asset_version('img/logo-ambasa-liner.png') ?>" alt="Ambasa Liner">
 </div>
 
 <div class="admin-auth-card">
-  <h1>Frontdesk Sign In</h1>
-  <p>Enter your 6-digit PIN.</p>
+  <h1>Sign In</h1>
+  <p><?= $pinMode ? 'Enter your 6-digit PIN.' : 'Enter your username (or email) and your password or PIN.' ?></p>
 
   <?php if ($error): ?>
     <div class="admin-auth-error"><?= e($error) ?></div>
   <?php endif; ?>
 
+  <?php if (!$pinMode): ?>
+  <form method="post" action="/staff/login">
+    <?= csrf_field() ?>
+    <div class="field">
+      <input type="text" name="username" aria-label="Username or email" placeholder="Username or email" value="<?= e($username) ?>"
+             autocomplete="username" maxlength="100" autocapitalize="none" spellcheck="false" required autofocus>
+    </div>
+    <div class="field">
+      <input type="password" data-reveal name="password" aria-label="Password or PIN" placeholder="Password or PIN"
+             autocomplete="current-password" maxlength="72" required>
+    </div>
+    <button type="submit" class="admin-btn">Sign In</button>
+  </form>
+  <?php else: ?>
   <form method="post" action="/staff/login" id="pinLoginForm">
     <?= csrf_field() ?>
 
@@ -40,12 +54,19 @@ $error = $error ?? null;
 
     <button type="submit" class="admin-btn" id="pinSubmit" disabled>Sign In</button>
   </form>
+  <?php endif; ?>
 </div>
 
 <div class="admin-auth-footer">
-  <a href="/admin">Manager / Admin sign in</a>
+  <?php if ($pinMode): ?>
+    <a href="/staff/login">Use username and password</a>
+  <?php else: ?>
+    <a href="/staff/login?mode=pin">Use PIN only</a>
+  <?php endif; ?>
+  <br><a href="/staff/forgot" style="font-weight:600;">Forgot password?</a>
 </div>
 
+<?php if ($pinMode): ?>
 <style>
 .pin-dial-display { display:flex; gap:10px; justify-content:center; margin: 10px 0 22px; }
 .pin-dot { width:14px; height:14px; border-radius:50%; border:2px solid #c4ccdf; background:transparent; transition: background .15s, border-color .15s; }
@@ -100,3 +121,5 @@ $error = $error ?? null;
   keyboardInput.focus();
 })();
 </script>
+
+<?php endif; ?>

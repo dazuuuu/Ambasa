@@ -1,3 +1,18 @@
+// Capture before the seat picker saves each passenger's details for a redraw.
+document.addEventListener('input', event => {
+  const field = event.target;
+  if (!field.matches?.('input[data-local-mobile]') || event.isComposing ||
+      event.inputType?.startsWith('delete')) return;
+
+  const original = field.value;
+  const digits = original.replace(/[\s()-]/g, '');
+  if (!/^7[0-9]{0,8}$/.test(digits)) return;
+
+  const caret = original.slice(0, field.selectionStart).replace(/[\s()-]/g, '').length;
+  field.value = '0' + digits;
+  field.setSelectionRange(caret + 1, caret + 1);
+}, true);
+
 // PHP owns routing. Keep native navigation, form payloads and history intact.
 (() => {
   const bar = document.createElement('div');
@@ -81,3 +96,25 @@
     if (event.key === 'Escape') reset();
   });
 })();
+
+// Each login or setup field can be revealed independently.
+document.querySelectorAll('input[type="password"][data-reveal]').forEach(input => {
+  const wrapper = document.createElement('span');
+  wrapper.className = 'secret-field';
+  const button = document.createElement('button');
+  button.type = 'button';
+  const label = input.labels?.[0]?.textContent || input.getAttribute('aria-label') || input.placeholder;
+  const setVisible = visible => {
+    input.type = visible ? 'text' : 'password';
+    button.textContent = visible ? 'Hide' : 'Show';
+    button.setAttribute('aria-label', button.textContent + ' ' + label);
+  };
+  setVisible(false);
+  button.addEventListener('click', () => setVisible(input.type === 'password'));
+  input.form?.addEventListener('submit', () => setVisible(false));
+  input.closest('details')?.addEventListener('toggle', event => {
+    if (!event.target.open) setVisible(false);
+  });
+  input.before(wrapper);
+  wrapper.append(input, button);
+});

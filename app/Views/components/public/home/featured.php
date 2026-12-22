@@ -36,7 +36,7 @@ $popularDestinations = $popularDestinations ?? [];
         and towns. Explore these top-rated routes and start your adventure with Ambasa Liner today.</p>
       <a href="/destinations" class="btn btn-accent" style="margin-top:22px;">Stations &amp; Stops</a>
     </div>
-    <div class="grid-3">
+    <div class="route-list">
       <?php foreach ($popularDestinations as $destination): ?>
         <?= component('public/destinations/destination-card', ['destination' => $destination]) ?>
       <?php endforeach; ?>

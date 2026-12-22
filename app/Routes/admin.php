@@ -1,7 +1,11 @@
 <?php
 use App\Services\RecordCleanup;
+use App\Services\StaffLogin;
 use App\Services\ManagementAccount;
+use App\Services\AccountDocuments;
+use App\Services\DashboardPreview;
 use App\Services\TripSeats;
+use App\Services\FrontdeskBooking;
 use App\Services\MainLocations;
 
 use App\Core\Database;
@@ -24,6 +28,7 @@ use App\Services\ParcelBatch;
 use App\Services\ParcelStops;
 use App\Services\OfficeRemoval;
 use App\Services\SeatTransfer;
+use App\Services\SeatIntegrity;
 use App\Services\Email;
 
 /** @var \App\Core\Router $router */
@@ -50,11 +55,38 @@ $requireAdmin = function (): bool {
         exit;
     }
 
+    if (!empty($_SESSION['preview_original'])) {
+        $request = new App\Core\Request();
+        $account = DashboardPreview::accounts(Database::connection(), $_SESSION['preview_original'],
+            $_SESSION['admin_account_type'], (int)$_SESSION['admin_id'])[0] ?? null;
+        if (!$account || (int)$account['office_id'] !== (int)($_SESSION['admin_office_id'] ?? 0)) {
+            @file_put_contents(BASE_PATH.'/storage/logs/preview-debug.log',
+                date('c')." KICKED path={$request->path} account_type={$_SESSION['admin_account_type']} admin_id={$_SESSION['admin_id']}"
+                ." session_office=".json_encode($_SESSION['admin_office_id'] ?? null)
+                ." found_account=".json_encode($account)."\n", FILE_APPEND);
+            $_SESSION = [];
+            session_destroy();
+            header('Location: /admin');
+            exit;
+        }
+        $_SESSION['admin_permissions'] = array_filter(explode(',', (string)$account['permissions']));
+        if ($request->isPost()) DashboardPreview::audit('POST '.rawurlencode($request->path));
+    }
+
     if (Frontdesk::active() && !Frontdesk::allows(Database::connection(), (new App\Core\Request())->path,
         (int) $_SESSION['admin_id'], (int) ($_SESSION['admin_office_id'] ?? 0))) {
+        @file_put_contents(BASE_PATH.'/storage/logs/preview-debug.log',
+            date('c')." BLOCKED403 path=".(new App\Core\Request())->path." admin_id={$_SESSION['admin_id']} account_type={$_SESSION['admin_account_type']}\n", FILE_APPEND);
         http_response_code(403);
         exit('This action is unavailable to front desk accounts.');
     }
+
+    // Every authenticated page view and action, by whoever is actually
+    // logged in right now (the real account, even mid-Preview) — so staff
+    // can't dispute who opened a page or made a change.
+    $logRequest = new App\Core\Request();
+    \App\Services\ActivityLog::record(Database::connection(), (int) $_SESSION['admin_id'], $_SESSION['admin_name'] ?? null,
+        $_SESSION['admin_account_type'] ?? null, $logRequest->isPost() ? 'POST' : 'GET', $logRequest->path);
 
     return true;
 };
@@ -201,7 +233,7 @@ $attemptLogin = function ($request, string $mode) use ($sendAdminOtp) {
     $stmt->execute(['email' => $email]);
     $admin = $stmt->fetch();
 
-    if (!$admin || in_array($admin['account_type'],['frontdesk','conductor'],true) || !password_verify($password, $admin['password_hash'])) {
+    if (!$admin || ($admin['account_type'] === null && !empty($admin['pin_hash'])) || in_array($admin['account_type'],['frontdesk','conductor'],true) || !password_verify($password, $admin['password_hash'])) {
         return View::render('admin/login', [
             'pageTitle' => $title,
             'mode' => $mode,
@@ -236,6 +268,8 @@ $attemptLogin = function ($request, string $mode) use ($sendAdminOtp) {
     }
 
     session_regenerate_id(true);
+    unset($_SESSION['preview_original'], $_SESSION['setup_pin_hash']);
+    $_SESSION['admin_otp_pending'] = false;
     $_SESSION['admin_id'] = $admin['id'];
     $_SESSION['admin_name'] = $admin['name'];
     $_SESSION['admin_role'] = $admin['role'];
@@ -243,6 +277,7 @@ $attemptLogin = function ($request, string $mode) use ($sendAdminOtp) {
     $_SESSION['admin_permissions'] = $isSuperAccount
         ? ['dashboard', 'routes', 'bookings', 'fleet', 'analytics', 'reports', 'users']
         : array_filter(explode(',', (string) $admin['permissions']));
+    $_SESSION['admin_report_permissions'] = (string) ($admin['report_permissions'] ?? '');
 
     $_SESSION['admin_must_change_password'] = !empty($admin['must_change_password']);
     $_SESSION['admin_is_frontdesk'] = false;
@@ -258,23 +293,6 @@ $attemptLogin = function ($request, string $mode) use ($sendAdminOtp) {
     header('Location: /admin/dashboard');
     exit;
 };
-
-$router->get('/admin', function () {
-    if (!empty($_SESSION['admin_id'])) {
-        header('Location: /admin/dashboard');
-        exit;
-    }
-
-    return View::render('admin/login', [
-        'pageTitle' => 'Admin Login — Ambasa Liner',
-        'mode' => 'staff',
-        'error' => null,
-    ], 'admin-auth');
-});
-
-$router->post('/admin', function ($request) use ($attemptLogin) {
-    return $attemptLogin($request, 'staff');
-});
 
 $router->get('/admin/superadmin', function () {
     if (!empty($_SESSION['admin_id'])) {
@@ -293,77 +311,93 @@ $router->post('/admin/superadmin', function ($request) use ($attemptLogin) {
     return $attemptLogin($request, 'superadmin');
 });
 
-$router->get('/staff/login', function () {
+$staffLogin = function ($request) use ($sendAdminOtp) {
     if (!empty($_SESSION['admin_id'])) {
         header('Location: /admin/dashboard');
         exit;
     }
 
-    return View::render('admin/staff-login', [
-        'pageTitle' => 'Frontdesk Sign In — Ambasa Liner',
-        'error' => null,
+    $body = $request->body;
+    $pinMode = $request->isPost() ? isset($body['pin']) : ($request->query['mode'] ?? '') === 'pin';
+    $username = is_string($body['username'] ?? null) ? trim($body['username']) : '';
+    $render = static fn(?string $error) => View::render('admin/staff-login', [
+        'pageTitle' => 'Sign In — Ambasa Liner',
+        'pinMode' => $pinMode, 'username' => $username, 'error' => $error,
     ], 'admin-auth');
-});
 
-$router->post('/staff/login', function ($request) use ($sendAdminOtp) {
-    if (!csrf_verify($request->input('_token'))) {
-        return View::render('admin/staff-login', [
-            'pageTitle' => 'Frontdesk Sign In — Ambasa Liner',
-            'error' => 'Your session expired, please try again.',
-        ], 'admin-auth');
-    }
+    if (!$request->isPost()) return $render(null);
+    if (!csrf_verify($body['_token'] ?? null)) return $render('Your session expired. Please try again.');
 
-    $pin = (string) $request->input('pin');
-
-    $fail = function (string $message) {
-        return View::render('admin/staff-login', [
-            'pageTitle' => 'Frontdesk Sign In — Ambasa Liner',
-            'error' => $message,
-        ], 'admin-auth');
-    };
-
-    // PIN-only sign-in: no phone to type, so the PIN is matched against every
-    // active Frontdesk account rather than looked up by a key field.
-    $candidates = Database::connection()->query(
-        "SELECT * FROM admin_users WHERE role = 'admin' AND (account_type IS NULL OR account_type IN ('frontdesk','conductor')) AND pin_hash IS NOT NULL"
-    )->fetchAll();
-
-    $admin = null;
-    foreach ($candidates as $candidate) {
-        if (password_verify($pin, $candidate['pin_hash'])) {
-            $admin = $candidate;
-            break;
-        }
-    }
-
+    $secret = $body[$pinMode ? 'pin' : 'password'] ?? '';
+    $accounts = Database::connection()->query('SELECT * FROM admin_users WHERE ' . StaffLogin::ELIGIBLE_ALL);
+    $admin = StaffLogin::find($accounts, $pinMode ? null : $username, is_string($secret) ? $secret : '');
     if (!$admin) {
-        return $fail('That PIN is incorrect.');
+        return $render($pinMode ? 'Check your PIN or sign in with your username.'
+            : 'Check your username/email and password or PIN.');
     }
 
     if (($admin['status'] ?? 'active') === 'suspended') {
-        return $fail('This account has been suspended. Contact a superadmin.');
+        return $render('This account has been suspended. Contact a superadmin.');
     }
 
+    // NULL account_type is legacy data from before this column existed, and
+    // covers two different old row shapes: a PIN-only frontdesk/conductor
+    // account, or a plain password-only admin account — tell them apart by
+    // whether a PIN hash was ever set, since account_type alone can't.
+    $isPinAccount = in_array($admin['account_type'] ?? '', ['frontdesk', 'conductor'], true)
+        || ($admin['account_type'] === null && $admin['pin_hash'] !== null);
+
     session_regenerate_id(true);
+    unset($_SESSION['preview_original'], $_SESSION['setup_pin_hash']);
+    $_SESSION['admin_otp_pending'] = false;
     $_SESSION['admin_id'] = $admin['id'];
     $_SESSION['admin_name'] = $admin['name'];
     $_SESSION['admin_role'] = $admin['role'];
     $_SESSION['admin_office_id'] = $admin['office_id'] ?? null;
     $_SESSION['admin_permissions'] = array_filter(explode(',', (string) $admin['permissions']));
+    $_SESSION['admin_report_permissions'] = (string) ($admin['report_permissions'] ?? '');
     $_SESSION['admin_must_change_password'] = !empty($admin['must_change_password']);
-    $_SESSION['admin_is_frontdesk'] = true;
-    $_SESSION['admin_account_type'] = $admin['account_type'] ?? 'frontdesk';
+    $_SESSION['admin_is_frontdesk'] = $isPinAccount;
+    $_SESSION['admin_account_type'] = $admin['account_type'] ?? ($isPinAccount ? 'frontdesk' : 'admin');
 
     if ($_SESSION['admin_must_change_password']) {
-        $_SESSION['admin_otp_pending'] = true;
-        $sendAdminOtp(Database::connection(), $admin);
-        header('Location: /admin/verify-otp');
+        if ($isPinAccount) {
+            $_SESSION['setup_pin_hash'] = $admin['pin_hash'];
+            if (empty($admin['staff_verified_at'])) {
+                $_SESSION['admin_otp_pending'] = true;
+                $sendAdminOtp(Database::connection(), $admin);
+                header('Location: /admin/verify-otp');
+            } else {
+                header('Location: /staff/set-pin');
+            }
+        } else {
+            $_SESSION['admin_otp_pending'] = true;
+            $sendAdminOtp(Database::connection(), $admin);
+            header('Location: /admin/verify-otp');
+        }
         exit;
     }
 
+    \App\Services\ActivityLog::record(Database::connection(), (int) $admin['id'], $admin['name'] ?? null,
+        $_SESSION['admin_account_type'] ?? null, 'POST', $request->path, 'Logged in');
+
     header('Location: ' . ($_SESSION['admin_account_type'] === 'conductor' ? '/admin/conductor' : '/admin/dashboard'));
     exit;
+};
+$router->get('/staff/login', $staffLogin);
+$router->post('/staff/login', $staffLogin);
+
+// One shared login page for admin, manager, frontdesk and conductor —
+// superadmin stays on its own separate, unlinked /admin/superadmin page.
+$router->get('/admin', function () {
+    if (!empty($_SESSION['admin_id'])) {
+        header('Location: /admin/dashboard');
+        exit;
+    }
+    header('Location: /staff/login');
+    exit;
 });
+$router->post('/admin', $staffLogin);
 
 $router->get('/admin/verify-otp', function () {
     if (empty($_SESSION['admin_id']) || empty($_SESSION['admin_otp_pending'])) {
@@ -431,8 +465,110 @@ $router->post('/admin/verify-otp/resend', function ($request) use ($sendAdminOtp
     return View::render('admin/verify-otp', ['pageTitle' => 'Verify Code — Ambasa Liner Admin', 'error' => 'A new code has been sent.'], 'admin-auth');
 });
 
+// Self-service "Forgot password" by phone, independent of the sign-in
+// session: phone -> OTP texted -> enter code + new password. Reuses the
+// same otp_hash/otp_expires_at columns as the forced first-login reset,
+// but keyed off its own session flag so it never collides with that flow.
+$router->get('/staff/forgot', function () {
+    return View::render('admin/forgot-password', [
+        'pageTitle' => 'Reset Password — Ambasa Liner Admin',
+        'step' => 'phone',
+        'error' => null,
+    ], 'admin-auth');
+});
+
+$router->post('/staff/forgot', function ($request) {
+    if (!csrf_verify($request->input('_token'))) {
+        return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'phone', 'error' => 'Your session expired, please try again.'], 'admin-auth');
+    }
+
+    $phone = Sms::normalizePhone(Sms::localMobile((string) $request->input('phone')));
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare("SELECT * FROM admin_users WHERE status='active' AND phone IS NOT NULL AND phone != ''");
+    $stmt->execute();
+    $admin = null;
+    foreach ($stmt->fetchAll() as $row) {
+        if (Sms::normalizePhone(Sms::localMobile($row['phone'])) === $phone) { $admin = $row; break; }
+    }
+
+    if (!$admin) {
+        return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'phone', 'error' => 'No account found with that phone number.'], 'admin-auth');
+    }
+
+    $otp = (string) random_int(100000, 999999);
+    $pdo->prepare('UPDATE admin_users SET otp_hash = :hash, otp_expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE) WHERE id = :id')
+        ->execute(['hash' => password_hash($otp, PASSWORD_BCRYPT), 'id' => $admin['id']]);
+    Sms::send($admin['phone'], "Ambasa Liner password reset code: {$otp}. It expires in 10 minutes. Do not share it with anyone.");
+
+    $_SESSION['reset_admin_id'] = $admin['id'];
+
+    return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'verify', 'error' => null], 'admin-auth');
+});
+
+$router->post('/staff/forgot/resend', function () {
+    if (empty($_SESSION['reset_admin_id'])) {
+        header('Location: /staff/forgot');
+        exit;
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT * FROM admin_users WHERE id = :id');
+    $stmt->execute(['id' => $_SESSION['reset_admin_id']]);
+    $admin = $stmt->fetch();
+
+    if ($admin) {
+        $otp = (string) random_int(100000, 999999);
+        $pdo->prepare('UPDATE admin_users SET otp_hash = :hash, otp_expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE) WHERE id = :id')
+            ->execute(['hash' => password_hash($otp, PASSWORD_BCRYPT), 'id' => $admin['id']]);
+        Sms::send($admin['phone'], "Ambasa Liner password reset code: {$otp}. It expires in 10 minutes. Do not share it with anyone.");
+    }
+
+    return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'verify', 'error' => 'A new code has been sent.'], 'admin-auth');
+});
+
+$router->post('/staff/forgot/verify', function ($request) {
+    if (empty($_SESSION['reset_admin_id'])) {
+        header('Location: /staff/forgot');
+        exit;
+    }
+
+    if (!csrf_verify($request->input('_token'))) {
+        return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'verify', 'error' => 'Your session expired, please try again.'], 'admin-auth');
+    }
+
+    $code = (string) $request->input('otp');
+    $password = (string) $request->input('password');
+    $confirm = (string) $request->input('password_confirmation');
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT otp_hash FROM admin_users WHERE id = :id AND otp_hash IS NOT NULL AND otp_expires_at >= NOW()');
+    $stmt->execute(['id' => $_SESSION['reset_admin_id']]);
+    $row = $stmt->fetch();
+    $valid = $row && password_verify($code, $row['otp_hash']);
+
+    if (!$valid) {
+        return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'verify', 'error' => 'That code is incorrect or has expired.'], 'admin-auth');
+    }
+    if (strlen($password) < 8) {
+        return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'verify', 'error' => 'Password must be at least 8 characters.'], 'admin-auth');
+    }
+    if ($password !== $confirm) {
+        return View::render('admin/forgot-password', ['pageTitle' => 'Reset Password — Ambasa Liner Admin', 'step' => 'verify', 'error' => 'Passwords do not match.'], 'admin-auth');
+    }
+
+    $pdo->prepare('UPDATE admin_users SET password_hash = :hash, otp_hash = NULL, otp_expires_at = NULL, must_change_password = 0 WHERE id = :id')
+        ->execute(['hash' => password_hash($password, PASSWORD_BCRYPT), 'id' => $_SESSION['reset_admin_id']]);
+
+    unset($_SESSION['reset_admin_id']);
+
+    $_SESSION['flash_success'] = 'Password reset. Sign in with your new password.';
+    header('Location: /staff/login');
+    exit;
+});
+
 $router->get('/staff/set-pin', function () {
-    if (empty($_SESSION['admin_id']) || !empty($_SESSION['admin_otp_pending'])) {
+    if (empty($_SESSION['admin_id']) || !Frontdesk::active() || empty($_SESSION['admin_must_change_password'])
+        || !empty($_SESSION['admin_otp_pending'])) {
         header('Location: /admin');
         exit;
     }
@@ -441,7 +577,8 @@ $router->get('/staff/set-pin', function () {
 });
 
 $router->post('/staff/set-pin', function ($request) {
-    if (empty($_SESSION['admin_id']) || !empty($_SESSION['admin_otp_pending'])) {
+    if (empty($_SESSION['admin_id']) || !Frontdesk::active() || empty($_SESSION['admin_must_change_password'])
+        || !empty($_SESSION['admin_otp_pending'])) {
         header('Location: /admin');
         exit;
     }
@@ -453,24 +590,32 @@ $router->post('/staff/set-pin', function ($request) {
     $pin = (string) $request->input('pin');
     $confirm = (string) $request->input('pin_confirmation');
 
-    if (!preg_match('/^\d{6}$/', $pin)) {
+    if (!preg_match('/^\d{6}$/D', $pin)) {
         return View::render('admin/set-pin', ['pageTitle' => 'Set Your PIN — Ambasa Liner Admin', 'error' => 'Your PIN must be exactly 6 digits.'], 'admin-auth');
     }
     if ($pin !== $confirm) {
         return View::render('admin/set-pin', ['pageTitle' => 'Set Your PIN — Ambasa Liner Admin', 'error' => 'PINs do not match.'], 'admin-auth');
     }
 
-    Database::connection()->prepare('UPDATE admin_users SET pin_hash = :hash, must_change_password = 0 WHERE id = :id')
-        ->execute(['hash' => password_hash($pin, PASSWORD_BCRYPT), 'id' => $_SESSION['admin_id']]);
-
+    // A reissued temporary PIN revokes any previous password and pending setup.
+    $update = Database::connection()->prepare('UPDATE admin_users SET pin_hash=?, password_hash=?,
+        staff_verified_at=COALESCE(staff_verified_at,NOW()), must_change_password=0
+        WHERE id=? AND pin_hash=? AND must_change_password=1 AND ' . StaffLogin::ELIGIBLE);
+    $update->execute([password_hash($pin, PASSWORD_BCRYPT), password_hash(bin2hex(random_bytes(24)), PASSWORD_BCRYPT),
+        $_SESSION['admin_id'], $_SESSION['setup_pin_hash'] ?? null]);
+    if (!$update->rowCount()) {
+        $_SESSION = [];
+        header('Location: /staff/login');
+        exit;
+    }
+    unset($_SESSION['setup_pin_hash']);
     $_SESSION['admin_must_change_password'] = false;
-
-    header('Location: /admin/dashboard');
+    header('Location: ' . ($_SESSION['admin_account_type'] === 'conductor' ? '/admin/conductor' : '/admin/dashboard'));
     exit;
 });
 
 $router->get('/admin/set-password', function () {
-    if (empty($_SESSION['admin_id']) || !empty($_SESSION['admin_otp_pending'])) {
+    if (empty($_SESSION['admin_id']) || Frontdesk::active() || !empty($_SESSION['preview_original']) || !empty($_SESSION['admin_otp_pending'])) {
         header('Location: /admin');
         exit;
     }
@@ -482,7 +627,7 @@ $router->get('/admin/set-password', function () {
 });
 
 $router->post('/admin/set-password', function ($request) {
-    if (empty($_SESSION['admin_id']) || !empty($_SESSION['admin_otp_pending'])) {
+    if (empty($_SESSION['admin_id']) || Frontdesk::active() || !empty($_SESSION['preview_original']) || !empty($_SESSION['admin_otp_pending'])) {
         header('Location: /admin');
         exit;
     }
@@ -518,27 +663,39 @@ $router->post('/admin/logout', function () {
         $stmt->execute(['id' => $_SESSION['admin_id']]);
         $wasFrontdesk = !empty($stmt->fetchColumn());
     }
+    if (!empty($_SESSION['admin_id'])) {
+        \App\Services\ActivityLog::record(Database::connection(), (int) $_SESSION['admin_id'],
+            $_SESSION['admin_name'] ?? null, $_SESSION['admin_account_type'] ?? null, 'POST', '/admin/logout', 'Logged out');
+    }
     $_SESSION = [];
     session_destroy();
     header('Location: ' . ($wasSuper ? '/admin/superadmin' : ($wasFrontdesk ? '/staff/login' : '/admin')));
     exit;
 });
 
-// Conductor portal: today's trip(s) on the bus(es) they're crewing, with the
-// passenger manifest — nothing else, since a conductor only needs this.
-$router->get('/admin/conductor/trips', function () use ($requireAdmin) {
+// Conductor portal: today's trip(s) on the bus they're crewing, with the
+// passenger manifest (tick boarded/alighted, seat-ordered) and the parcels
+// riding on that trip (tick loaded/arrived) — nothing else.
+$router->get('/admin/conductor', function () use ($requireAdmin) {
     $requireAdmin();
 
     $pdo = Database::connection();
     $stmt = $pdo->prepare('SELECT id FROM staff_members WHERE admin_user_id = :id');
     $stmt->execute(['id' => $_SESSION['admin_id']]);
-    $staffId = $stmt->fetchColumn();
+    $staff = $stmt->fetch();
+    $staffId = $staff['id'] ?? null;
 
     $trips = [];
+    $bus = null;
     if ($staffId) {
+        $busStmt = $pdo->prepare('SELECT name, plate_number FROM buses WHERE crew_staff_id = :staff_id LIMIT 1');
+        $busStmt->execute(['staff_id' => $staffId]);
+        $bus = $busStmt->fetch() ?: null;
+
         $stmt = $pdo->prepare(
             "SELECT trips.*, buses.name AS bus_name, buses.plate_number,
-                    (SELECT COUNT(*) FROM trip_passengers tp WHERE tp.trip_id = trips.id AND tp.payment_status != 'failed') AS passenger_count
+                    (SELECT COUNT(*) FROM trip_passengers tp WHERE tp.trip_id = trips.id AND tp.payment_status != 'failed') AS passenger_count,
+                    (SELECT COUNT(*) FROM parcels p WHERE p.trip_id = trips.id) AS parcel_count
              FROM trips JOIN buses ON buses.id = trips.bus_id
              WHERE buses.crew_staff_id = :staff_id AND trips.travel_date = CURDATE()
              ORDER BY trips.departure_time ASC"
@@ -552,35 +709,131 @@ $router->get('/admin/conductor/trips', function () use ($requireAdmin) {
         'activeNav' => 'conductor',
         'adminName' => $_SESSION['admin_name'] ?? 'Conductor',
         'trips' => $trips,
+        'bus' => $bus,
         'linked' => (bool) $staffId,
-    ], 'admin');
+    ], 'conductor');
 });
 
 $router->get('/admin/conductor/trip/{id}', function ($request, $params) use ($requireAdmin) {
     $requireAdmin();
 
     $pdo = Database::connection();
+    $tripId = (int) $params['id'];
+
+    $tripStmt = $pdo->prepare('SELECT trips.*, buses.name AS bus_name, buses.plate_number FROM trips
+        JOIN buses ON buses.id = trips.bus_id WHERE trips.id = ?');
+    $tripStmt->execute([$tripId]);
+    $trip = $tripStmt->fetch();
+
     $stmt = $pdo->prepare(
-        "SELECT trip_passengers.*, trips.origin, trips.destination
+        "SELECT trip_passengers.*, trips.origin, trips.destination, offices.name AS drop_off_office_name
          FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
+         LEFT JOIN offices ON offices.id = trip_passengers.drop_off_office_id
          WHERE trip_passengers.trip_id = :id AND trip_passengers.payment_status != 'failed'
          ORDER BY trip_passengers.seat_number ASC"
     );
-    $stmt->execute(['id' => (int) $params['id']]);
+    $stmt->execute(['id' => $tripId]);
     $passengers = $stmt->fetchAll();
 
-    $parcelStmt = $pdo->prepare('SELECT * FROM parcels WHERE trip_id=? AND (recorded_by=? OR received_by=?) ORDER BY id');
-    $parcelStmt->execute([(int)$params['id'],$_SESSION['admin_id'],$_SESSION['admin_id']]);
+    $parcelStmt = $pdo->prepare('SELECT * FROM parcels WHERE trip_id = ? ORDER BY id');
+    $parcelStmt->execute([$tripId]);
     $parcels = $parcelStmt->fetchAll();
 
     return View::render('admin/conductor-manifest', [
         'pageTitle' => 'Manifest — Ambasa Liner',
         'activeNav' => 'conductor',
         'adminName' => $_SESSION['admin_name'] ?? 'Conductor',
-        'tripId' => (int) $params['id'],
+        'tripId' => $tripId,
+        'trip' => $trip,
         'passengers' => $passengers,
         'parcels' => $parcels,
-    ], 'admin');
+    ], 'conductor');
+});
+
+// Flat "Passengers" and "Parcels" menu pages: every passenger/parcel on
+// today's trip(s) for this conductor's own assigned bus — never anyone
+// else's route — grouped by trip when there's more than one today.
+$router->get('/admin/conductor/passengers', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+
+    $date = (string) $request->input('date', date('Y-m-d'));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) $date = date('Y-m-d');
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT id FROM staff_members WHERE admin_user_id = :id');
+    $stmt->execute(['id' => $_SESSION['admin_id']]);
+    $staffId = $stmt->fetchColumn();
+
+    $trips = [];
+    if ($staffId) {
+        $tripStmt = $pdo->prepare(
+            "SELECT trips.*, buses.name AS bus_name, buses.plate_number FROM trips
+             JOIN buses ON buses.id = trips.bus_id
+             WHERE buses.crew_staff_id = :staff_id AND trips.travel_date = :date
+             ORDER BY trips.departure_time ASC"
+        );
+        $tripStmt->execute(['staff_id' => $staffId, 'date' => $date]);
+        $passengerStmt = $pdo->prepare(
+            "SELECT trip_passengers.*, offices.name AS drop_off_office_name
+             FROM trip_passengers LEFT JOIN offices ON offices.id = trip_passengers.drop_off_office_id
+             WHERE trip_passengers.trip_id = :id AND trip_passengers.payment_status != 'failed'
+             ORDER BY trip_passengers.seat_number ASC"
+        );
+        foreach ($tripStmt->fetchAll() as $trip) {
+            $passengerStmt->execute(['id' => $trip['id']]);
+            $trip['passengers'] = $passengerStmt->fetchAll();
+            $trips[] = $trip;
+        }
+    }
+
+    return View::render('admin/conductor-passengers', [
+        'pageTitle' => 'Passengers — Ambasa Liner',
+        'activeNav' => 'conductor-passengers',
+        'adminName' => $_SESSION['admin_name'] ?? 'Conductor',
+        'trips' => $trips,
+        'date' => $date,
+        'isToday' => $date === date('Y-m-d'),
+        'linked' => (bool) $staffId,
+    ], 'conductor');
+});
+
+$router->get('/admin/conductor/parcels', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+
+    $date = (string) $request->input('date', date('Y-m-d'));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date)) $date = date('Y-m-d');
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT id FROM staff_members WHERE admin_user_id = :id');
+    $stmt->execute(['id' => $_SESSION['admin_id']]);
+    $staffId = $stmt->fetchColumn();
+
+    $trips = [];
+    if ($staffId) {
+        $tripStmt = $pdo->prepare(
+            "SELECT trips.*, buses.name AS bus_name, buses.plate_number FROM trips
+             JOIN buses ON buses.id = trips.bus_id
+             WHERE buses.crew_staff_id = :staff_id AND trips.travel_date = :date
+             ORDER BY trips.departure_time ASC"
+        );
+        $tripStmt->execute(['staff_id' => $staffId, 'date' => $date]);
+        $parcelStmt = $pdo->prepare('SELECT * FROM parcels WHERE trip_id = ? ORDER BY id');
+        foreach ($tripStmt->fetchAll() as $trip) {
+            $parcelStmt->execute([$trip['id']]);
+            $trip['parcels'] = $parcelStmt->fetchAll();
+            $trips[] = $trip;
+        }
+    }
+
+    return View::render('admin/conductor-parcels', [
+        'pageTitle' => 'Parcels — Ambasa Liner',
+        'activeNav' => 'conductor-parcels',
+        'adminName' => $_SESSION['admin_name'] ?? 'Conductor',
+        'trips' => $trips,
+        'date' => $date,
+        'isToday' => $date === date('Y-m-d'),
+        'linked' => (bool) $staffId,
+    ], 'conductor');
 });
 
 $router->post('/admin/conductor/passenger/{id}/boarded', function ($request, $params) use ($requireAdmin) {
@@ -596,10 +849,119 @@ $router->post('/admin/conductor/passenger/{id}/boarded', function ($request, $pa
     $stmt->execute(['id' => (int) $params['id']]);
     $tripId = $stmt->fetchColumn();
 
-    $pdo->prepare('UPDATE trip_passengers SET boarded = :b WHERE id = :id')
-        ->execute(['b' => $request->input('boarded') === '1' ? 1 : 0, 'id' => (int) $params['id']]);
+    $boarded = $request->input('boarded') === '1' ? 1 : 0;
+    $pdo->prepare('UPDATE trip_passengers SET boarded = :b, absent_reason = IF(:b = 1, NULL, absent_reason) WHERE id = :id')
+        ->execute(['b' => $boarded, 'id' => (int) $params['id']]);
 
-    header('Location: /admin/conductor/trip/' . (int) $tripId);
+    header('Location: ' . conductorBackTo($request, '/admin/conductor/trip/' . (int) $tripId));
+    exit;
+});
+
+$router->post('/admin/conductor/passenger/{id}/absent', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $reason = trim((string) $request->input('reason', ''));
+    if ($reason === '' || mb_strlen($reason) > 255) {
+        http_response_code(422);
+        exit('Enter a reason (up to 255 characters) for why this passenger is not on the bus.');
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT trip_id FROM trip_passengers WHERE id = :id');
+    $stmt->execute(['id' => (int) $params['id']]);
+    $tripId = $stmt->fetchColumn();
+
+    $pdo->prepare('UPDATE trip_passengers SET boarded = 0, absent_reason = :r WHERE id = :id')
+        ->execute(['r' => $reason, 'id' => (int) $params['id']]);
+
+    header('Location: ' . conductorBackTo($request, '/admin/conductor/trip/' . (int) $tripId));
+    exit;
+});
+
+$router->post('/admin/conductor/passenger/{id}/alighted', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT trip_id FROM trip_passengers WHERE id = :id');
+    $stmt->execute(['id' => (int) $params['id']]);
+    $tripId = $stmt->fetchColumn();
+
+    $pdo->prepare('UPDATE trip_passengers SET alighted_at = :a WHERE id = :id')
+        ->execute(['a' => $request->input('alighted') === '1' ? date('Y-m-d H:i:s') : null, 'id' => (int) $params['id']]);
+
+    header('Location: ' . conductorBackTo($request, '/admin/conductor/trip/' . (int) $tripId));
+    exit;
+});
+
+$router->post('/admin/conductor/parcel/{id}/loaded', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT trip_id FROM parcels WHERE id = :id');
+    $stmt->execute(['id' => (int) $params['id']]);
+    $tripId = $stmt->fetchColumn();
+
+    $loaded = $request->input('loaded') === '1';
+    $pdo->prepare('UPDATE parcels SET conductor_loaded_at = :a, conductor_loaded_by = :b WHERE id = :id')
+        ->execute([
+            'a' => $loaded ? date('Y-m-d H:i:s') : null,
+            'b' => $loaded ? (int) $_SESSION['admin_id'] : null,
+            'id' => (int) $params['id'],
+        ]);
+
+    header('Location: ' . conductorBackTo($request, '/admin/conductor/trip/' . (int) $tripId));
+    exit;
+});
+
+$router->post('/admin/conductor/parcel/{id}/arrived', function ($request, $params) use ($requireAdmin, $notifyOfficeStaffSms) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT * FROM parcels WHERE id = :id');
+    $stmt->execute(['id' => (int) $params['id']]);
+    $parcel = $stmt->fetch();
+    $tripId = $parcel['trip_id'] ?? null;
+
+    if ($parcel) {
+        $arrived = $request->input('arrived') === '1';
+        $pdo->prepare('UPDATE parcels SET conductor_arrived_at = :a, conductor_arrived_by = :b WHERE id = :id')
+            ->execute([
+                'a' => $arrived ? date('Y-m-d H:i:s') : null,
+                'b' => $arrived ? (int) $_SESSION['admin_id'] : null,
+                'id' => (int) $params['id'],
+            ]);
+        // Not the customer-facing "arrived" SMS — that still only fires when
+        // the destination office actually receives it (StaffRecords::receive).
+        // This just tells that office's desk the parcel is here, ready to log.
+        if ($arrived && $parcel['destination_office_id']) {
+            Inbox::post($pdo, (int) $_SESSION['admin_id'], (int) $parcel['destination_office_id'], 'message',
+                "Parcel {$parcel['parcel_code']} ({$parcel['item_name']}) has arrived on the bus — ready to receive.");
+            $notifyOfficeStaffSms((int) $parcel['destination_office_id'],
+                "Parcel {$parcel['parcel_code']} arrived at your office on the bus. Please receive it in the system.");
+        }
+    }
+
+    header('Location: ' . conductorBackTo($request, '/admin/conductor/trip/' . (int) $tripId));
     exit;
 });
 
@@ -700,6 +1062,12 @@ $router->get('/admin/dashboard', function () use ($requireAdmin) {
         $trend[$row['travel_date']] = (int) $row['c'];
     }
 
+    $todayExpensesStmt = $pdo->prepare(
+        "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE expense_date = CURDATE() " . ($scoped ? 'AND office_id = :office_id' : '')
+    );
+    $todayExpensesStmt->execute($officeParam);
+    $todayExpenses = (float) $todayExpensesStmt->fetchColumn();
+
     $totalBookings = array_sum(array_column($byStatus, 'c')) ?: 1;
 
     $monthStmt = $pdo->prepare(
@@ -770,16 +1138,110 @@ $router->get('/admin/dashboard', function () use ($requireAdmin) {
         'activeTrips' => $activeTrips,
         'recentBookings' => $recentBookings,
         'forecastRevenue' => $forecastRevenue,
+        'todayExpenses' => $todayExpenses,
     ], 'admin');
 });
 
 // Tickets and Bookings used to be two separate pages pointing at the same
 // trip/seat screen — confusing for office staff and superadmins alike.
 // Tickets is now just an alias so old links/bookmarks still land somewhere.
+// (Frontdesk/conductor accounts never reach this: frontdesk.php registers
+// its own /admin/tickets — their "My tickets" list — first.)
 $router->get('/admin/tickets', function ($request) {
     $query = $request->query ? ('?' . http_build_query($request->query)) : '';
     header('Location: /admin/bookings' . $query);
     exit;
+});
+
+// Booking list — every ticket booked on the system (any channel), split into
+// Active / Inactive (failed) / Reservation tabs. "Add a booking" from here
+// goes to the trip/seat screen at /admin/bookings to actually sell one.
+$router->get('/admin/booking-list', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+
+    $tab = (string) $request->input('tab', 'active');
+    if (!in_array($tab, ['active', 'inactive', 'reservations'], true)) $tab = 'active';
+
+    $role = $_SESSION['admin_role'] ?? 'admin';
+    $officeId = $_SESSION['admin_office_id'] ?? null;
+    $where = [];
+    $params = [];
+
+    if ($role !== 'superadmin' && $officeId) {
+        $where[] = '(trips.office_id = :office_id OR trips.office_id IS NULL)';
+        $params['office_id'] = $officeId;
+    }
+    if (($_SESSION['admin_account_type'] ?? '') === 'frontdesk') {
+        $where[] = 'trip_passengers.created_by = :seller';
+        $params['seller'] = (int) $_SESSION['admin_id'];
+    }
+
+    if ($tab === 'inactive') {
+        $where[] = "trip_passengers.payment_status = 'failed'";
+    } elseif ($tab === 'reservations') {
+        $where[] = "trip_passengers.channel = 'office' AND trip_passengers.payment_status = 'pending' AND trip_passengers.amount_paid = 0";
+    } else {
+        $where[] = "trip_passengers.payment_status != 'failed'
+            AND NOT (trip_passengers.channel = 'office' AND trip_passengers.payment_status = 'pending' AND trip_passengers.amount_paid = 0)";
+    }
+
+    $search = trim((string) $request->input('q', ''));
+    if ($search !== '') {
+        $where[] = '(trip_passengers.receipt_number LIKE :search OR trip_passengers.pnr LIKE :search
+            OR trip_passengers.passenger_name LIKE :search OR trip_passengers.phone LIKE :search
+            OR trip_passengers.seat_label LIKE :search)';
+        $params['search'] = '%' . $search . '%';
+    }
+    $date = (string) $request->input('date', '');
+    if ($date !== '') {
+        $where[] = 'trips.travel_date = :date';
+        $params['date'] = $date;
+    }
+    $route = (string) $request->input('route', '');
+    if ($route !== '' && str_contains($route, '|')) {
+        [$origin, $destination] = explode('|', $route, 2);
+        $where[] = 'trips.origin = :origin AND trips.destination = :destination';
+        $params['origin'] = $origin;
+        $params['destination'] = $destination;
+    }
+
+    $pdo = Database::connection();
+
+    $sql = "FROM trip_passengers
+            JOIN trips ON trips.id = trip_passengers.trip_id
+            LEFT JOIN admin_users ON admin_users.id = trip_passengers.created_by
+            WHERE " . implode(' AND ', $where);
+
+    // Shown in full, not paged by 10 — staff just scroll the one page
+    // instead of clicking through numbered pages to find a booking.
+    $stmt = $pdo->prepare(
+        "SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date,
+                admin_users.name AS booked_by_name
+         {$sql}
+         ORDER BY trip_passengers.created_at DESC"
+    );
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+    $page = 1;
+    $pages = 1;
+
+    $routes = $pdo->query(
+        "SELECT DISTINCT origin, destination FROM trips ORDER BY origin, destination"
+    )->fetchAll();
+
+    return View::render('admin/bookings/list', [
+        'pageTitle' => 'Booking list — Ambasa Liner Admin',
+        'activeNav' => 'bookings',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'tab' => $tab,
+        'rows' => $rows,
+        'routes' => $routes,
+        'search' => $search,
+        'date' => $date,
+        'route' => $route,
+        'page' => $page,
+        'pages' => $pages,
+    ], 'admin');
 });
 
 // --- Parcels: send (pick a route, item, recipient, drop-off office, pay) and
@@ -790,7 +1252,10 @@ $router->get('/admin/parcels', function ($request) use ($requireAdmin) {
 
     $role = $_SESSION['admin_role'] ?? 'admin';
     $officeId = $_SESSION['admin_office_id'] ?? null;
-    $status = (string) $request->input('status', 'active');
+    $status = (string) $request->input('status', '');
+    $q = trim((string) $request->input('q', ''));
+    $page = max(1, (int) $request->input('page', 1));
+    $perPage = 10;
 
     $pdo = Database::connection();
     $where = [];
@@ -800,20 +1265,36 @@ $router->get('/admin/parcels', function ($request) use ($requireAdmin) {
         $where[] = '(parcels.origin_office_id = :office_id OR parcels.destination_office_id = :office_id)';
         $params['office_id'] = $officeId;
     }
-
     if ($status === 'active') {
         $where[] = "parcels.status IN ('in_transit', 'arrived')";
     } elseif (in_array($status, ['picked_up', 'lost', 'refunded'], true)) {
         $where[] = 'parcels.status = :status';
         $params['status'] = $status;
     }
+    if ($q !== '') {
+        $where[] = '(parcels.parcel_code LIKE :q OR parcels.waybill_number LIKE :q OR parcels.sender_name LIKE :q OR parcels.recipient_name LIKE :q)';
+        $params['q'] = '%' . $q . '%';
+    }
+    // Groups the consignment's item rows down to one line — the earliest
+    // row's id stands for the whole waybill in the list.
+    $groupExpr = 'COALESCE(parcels.group_token, parcels.parcel_code)';
+    $where[] = "parcels.id = (SELECT MIN(p2.id) FROM parcels p2 WHERE COALESCE(p2.group_token, p2.parcel_code) = $groupExpr)";
 
-    $sql = "SELECT parcels.*, oo.name AS origin_office_name, do.name AS destination_office_name
+    $countSql = "SELECT COUNT(*) FROM parcels" . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
+    $countStmt = $pdo->prepare($countSql);
+    $countStmt->execute($params);
+    $total = (int) $countStmt->fetchColumn();
+    $pages = max(1, (int) ceil($total / $perPage));
+    $page = min($page, $pages);
+
+    $sql = "SELECT parcels.*, oo.name AS origin_office_name, do.name AS destination_office_name,
+                (SELECT COUNT(*) FROM parcels p3 WHERE COALESCE(p3.group_token,p3.parcel_code) = $groupExpr) item_count,
+                NOT EXISTS (SELECT 1 FROM parcels p4 WHERE COALESCE(p4.group_token,p4.parcel_code) = $groupExpr AND p4.payment_status != 'paid') all_paid
             FROM parcels
             LEFT JOIN offices oo ON oo.id = parcels.origin_office_id
             LEFT JOIN offices do ON do.id = parcels.destination_office_id"
         . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
-        . ' ORDER BY parcels.created_at DESC';
+        . ' ORDER BY parcels.created_at DESC LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage);
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -825,6 +1306,9 @@ $router->get('/admin/parcels', function ($request) use ($requireAdmin) {
         'adminName' => $_SESSION['admin_name'] ?? 'Admin',
         'parcels' => $parcels,
         'status' => $status,
+        'q' => $q,
+        'page' => $page,
+        'pages' => $pages,
     ], 'admin');
 });
 
@@ -985,6 +1469,49 @@ $router->get('/admin/parcels/send', function () use ($requireAdmin) {
     ], 'admin');
 });
 
+$router->get('/admin/parcels/item-prices', function () use ($requireAdmin) {
+    $requireAdmin();
+
+    $prices = Database::connection()->query('SELECT * FROM parcel_item_prices ORDER BY item_name')->fetchAll();
+    return View::render('admin/parcels/item-prices', [
+        'pageTitle' => 'Item prices — Ambasa Liner Admin',
+        'activeNav' => 'parcels-item-prices',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'prices' => $prices,
+    ], 'admin');
+});
+
+$router->post('/admin/parcels/item-prices', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+    $name = trim((string) $request->input('item_name'));
+    $price = ParcelPrice::parse($request->input('price'));
+    if ($name === '' || mb_strlen($name) > 191 || $price === null) {
+        http_response_code(422);
+        exit('Enter a valid item name and price.');
+    }
+    Database::connection()->prepare(
+        'INSERT INTO parcel_item_prices (item_name, price) VALUES (:name, :price)
+         ON DUPLICATE KEY UPDATE price = :price'
+    )->execute(['name' => $name, 'price' => $price]);
+    header('Location: /admin/parcels/item-prices');
+    exit;
+});
+
+$router->post('/admin/parcels/item-prices/{id}/delete', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+    Database::connection()->prepare('DELETE FROM parcel_item_prices WHERE id = ?')->execute([(int) $params['id']]);
+    header('Location: /admin/parcels/item-prices');
+    exit;
+});
+
 $router->post('/admin/parcels', function ($request) use ($requireAdmin, $notifyOfficeStaffSms) {
     $requireAdmin();
 
@@ -1022,11 +1549,11 @@ $router->post('/admin/parcels', function ($request) use ($requireAdmin, $notifyO
 
     $senderName = trim((string) $request->input('sender_name'));
     $senderId = trim((string) $request->input('sender_id_number')) ?: null;
-    $senderPhone = trim((string) $request->input('sender_phone'));
+    $senderPhone = Sms::localMobile((string) $request->input('sender_phone'));
 
     $recipientName = trim((string) $request->input('recipient_name'));
     $recipientId = trim((string) $request->input('recipient_id_number')) ?: null;
-    $recipientPhone = trim((string) $request->input('recipient_phone'));
+    $recipientPhone = Sms::localMobile((string) $request->input('recipient_phone'));
 
     if ($senderName === '' || $senderPhone === '') $errors[] = 'Sender name and phone are required.';
     if ($recipientName === '' || $recipientPhone === '') $errors[] = 'Recipient name and phone are required.';
@@ -1087,10 +1614,43 @@ $router->post('/admin/parcels', function ($request) use ($requireAdmin, $notifyO
         'inquiry_phone'=>$inquiryPhone];
     Sms::sendTemplate('parcel_booked',$senderPhone,$message);
     Sms::sendTemplate('parcel_booked_recipient',$recipientPhone,$message);
-    $notifyOfficeStaffSms($destinationOfficeId,
-        "Incoming from $origin to $destination for $recipientName. $codes");
     header('Location: /admin/parcels?receipt='.$ids[0]);
     exit;
+});
+
+$router->get('/admin/parcels/{id}', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare("SELECT parcels.*, oo.name origin_office_name, do.name destination_office_name,
+        creator.name created_by_name
+        FROM parcels
+        LEFT JOIN offices oo ON oo.id = parcels.origin_office_id
+        LEFT JOIN offices do ON do.id = parcels.destination_office_id
+        LEFT JOIN admin_users creator ON creator.id = parcels.recorded_by
+        WHERE parcels.id = :id");
+    $stmt->execute(['id' => (int) $params['id']]);
+    $parcel = $stmt->fetch();
+    if (!$parcel) { http_response_code(404); exit('Parcel not found.'); }
+
+    $groupKey = $parcel['group_token'] ?: $parcel['parcel_code'];
+    $items = $pdo->prepare('SELECT * FROM parcels WHERE COALESCE(group_token, parcel_code) = :group ORDER BY id');
+    $items->execute(['group' => $groupKey]);
+    $items = $items->fetchAll();
+
+    $total = array_sum(array_map(fn($row) => $row['cost'] * $row['quantity'], $items));
+    $allPaid = !array_filter($items, fn($row) => $row['payment_status'] !== 'paid');
+
+    return View::render('admin/parcels/show', [
+        'pageTitle' => 'Parcel information — Ambasa Liner Admin',
+        'activeNav' => 'parcels',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'parcel' => $parcel,
+        'items' => $items,
+        'total' => $total,
+        'allPaid' => $allPaid,
+        'isSuperadmin' => ($_SESSION['admin_role'] ?? 'admin') === 'superadmin',
+    ], 'admin');
 });
 
 $router->post('/admin/parcels/{id}/notify', function ($request, $params) use ($requireAdmin) {
@@ -1133,7 +1693,8 @@ $router->post('/admin/parcels/{id}/pickup', function ($request, $params) use ($r
     }
 
     $idNumber = trim((string) $request->input('id_number'));
-    if (Frontdesk::active() && ($idNumber === '' || !hash_equals($parcel['parcel_code'],(string)($request->body['code'] ?? '')))) {
+    if ($idNumber === '') { http_response_code(422); exit('Enter the recipient ID number.'); }
+    if (Frontdesk::active() && !hash_equals($parcel['parcel_code'],(string)($request->body['code'] ?? ''))) {
         http_response_code(422); exit('Verify the parcel code and recipient ID.');
     }
     if ($parcel['recipient_id_number'] && $idNumber !== $parcel['recipient_id_number']) {
@@ -1141,8 +1702,9 @@ $router->post('/admin/parcels/{id}/pickup', function ($request, $params) use ($r
         exit;
     }
 
-    $release = $pdo->prepare("UPDATE parcels SET status='picked_up', picked_up_at=NOW() WHERE id=? AND status='arrived'");
-    $release->execute([$parcel['id']]);
+    $release = $pdo->prepare("UPDATE parcels SET status='picked_up', picked_up_at=NOW(), picked_up_by=?,
+        recipient_id_number = COALESCE(recipient_id_number, ?) WHERE id=? AND status='arrived'");
+    $release->execute([(int) $_SESSION['admin_id'], $idNumber, $parcel['id']]);
     if (!$release->rowCount()) { http_response_code(409); exit('Parcel is not awaiting collection.'); }
 
     Sms::sendTemplate('parcel_picked_up_recipient', $parcel['recipient_phone'], [
@@ -1237,13 +1799,23 @@ $router->get('/admin/bookings', function ($request) use ($requireAdmin) {
     // With no date given, this page shows only TODAY's trips — the ones
     // actually travelling today — not every upcoming trip on the books.
     $browseDate = (string) $request->input('date', '');
-    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $browseDate) && $browseDate >= date('Y-m-d')) {
-        require BASE_PATH . '/database/generate_trips.php';
-        generate_trips_for_date($pdo, $browseDate);
-    } else {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $browseDate) || $browseDate < date('Y-m-d')
+        || date('Y-m-d', strtotime($browseDate)) !== $browseDate) {
         $browseDate = date('Y-m-d');
-        require BASE_PATH . '/database/generate_trips.php';
-        generate_trips_for_date($pdo, $browseDate);
+    }
+    require_once BASE_PATH . '/database/generate_trips.php';
+    generate_trips_for_date($pdo, $browseDate);
+    if (Frontdesk::active()) {
+        $schedule = FrontdeskBooking::schedule($pdo, $browseDate, (int)$officeId, $request->query);
+        if ($schedule['runs']) {
+            $run = reset($schedule['runs']);
+            $filter = http_build_query(array_intersect_key($schedule,array_flip(['pickup','dropoff'])));
+            header('Location: /admin/bookings/trip/'.$run['id'].'?'.$filter);
+            exit;
+        }
+        return View::render('frontdesk/routes', compact('schedule','browseDate') + [
+            'pageTitle'=>'New booking', 'activeNav'=>'bookings',
+        ], 'frontdesk');
     }
 
     // Office staff see every office's trips by default — a Nairobi desk
@@ -1277,18 +1849,12 @@ $router->get('/admin/bookings', function ($request) use ($requireAdmin) {
          ORDER BY (trips.status='scheduled') DESC, trips.departure_time, trips.id"
     );
     $stmt->execute($params);
-    // Choose the same scheduled run as online search for this route and date.
+    // Every scheduled bus on this route and date — if two vehicles run the
+    // same route the same day, staff need to see and book both, not just one.
     $trips = [];
     foreach ($stmt as $tripRow) {
         $tripRow['total_seats'] = count(BusLayout::labels(BusLayout::decode($tripRow['seat_layout'],(int)$tripRow['total_seats'])));
-        $trips[$tripRow['route_id']] ??= $tripRow;
-    }
-    $trips = array_values($trips);
-    if (Frontdesk::active()) {
-        return View::render('frontdesk/trips', [
-            'pageTitle'=>'Sell tickets', 'activeNav'=>'bookings', 'browseDate'=>$browseDate,
-            'trips'=>array_filter($trips, fn($t) => $t['status']==='scheduled'),
-        ], 'frontdesk');
+        $trips[] = $tripRow;
     }
     $buses = $pdo->query('SELECT * FROM buses ORDER BY name ASC')->fetchAll();
 
@@ -1325,7 +1891,12 @@ $router->get('/admin/travel-list', function ($request) use ($requireAdmin) {
     }
 
     $selectCols = "trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time,
-                   offices.name AS office_name";
+                   offices.name AS office_name, booked.name AS booked_by_name, bookedOffice.name AS booked_by_office_name";
+    $selectJoins = "LEFT JOIN admin_users booked ON booked.id = trip_passengers.created_by
+                    LEFT JOIN offices bookedOffice ON bookedOffice.id = booked.office_id";
+    // A reset booking is kept visible (with an Undo Reset button) instead of
+    // vanishing, so staff always have a clear place to undo their own reset.
+    $activeOrResettable = "(trip_passengers.payment_status != 'failed' OR trip_passengers.reset_backup IS NOT NULL)";
 
     $rows = [];
     $trip = null;
@@ -1345,7 +1916,8 @@ $router->get('/admin/travel-list', function ($request) use ($requireAdmin) {
                  FROM trip_passengers
                  JOIN trips ON trips.id = trip_passengers.trip_id
                  LEFT JOIN offices ON offices.id = trips.office_id
-                 WHERE trip_passengers.trip_id = :trip_id AND trip_passengers.payment_status != 'failed'
+                 {$selectJoins}
+                 WHERE trip_passengers.trip_id = :trip_id AND {$activeOrResettable}
                  ORDER BY trip_passengers.seat_number ASC"
             );
             $stmt->execute(['trip_id' => $tripId]);
@@ -1366,7 +1938,8 @@ $router->get('/admin/travel-list', function ($request) use ($requireAdmin) {
              FROM trip_passengers
              JOIN trips ON trips.id = trip_passengers.trip_id
              LEFT JOIN offices ON offices.id = trips.office_id
-             WHERE trip_passengers.payment_status != 'failed' {$officeFilter}
+             {$selectJoins}
+             WHERE {$activeOrResettable} {$officeFilter}
                AND (trip_passengers.passenger_name LIKE :q1 OR trip_passengers.phone LIKE :q2
                     OR trip_passengers.receipt_number LIKE :q3 OR trip_passengers.pnr LIKE :q4)
              ORDER BY trips.travel_date DESC, trips.departure_time DESC
@@ -1386,7 +1959,8 @@ $router->get('/admin/travel-list', function ($request) use ($requireAdmin) {
              FROM trip_passengers
              JOIN trips ON trips.id = trip_passengers.trip_id
              LEFT JOIN offices ON offices.id = trips.office_id
-             WHERE trip_passengers.payment_status != 'failed' AND trips.travel_date = :travel_date {$officeFilter}
+             {$selectJoins}
+             WHERE {$activeOrResettable} AND trips.travel_date = :travel_date {$officeFilter}
              ORDER BY trips.departure_time ASC, trip_passengers.seat_number ASC"
         );
         $stmt->execute($params);
@@ -1406,6 +1980,63 @@ $router->get('/admin/travel-list', function ($request) use ($requireAdmin) {
 });
 
 // Printable thermal/A4 ticket slip, reprintable from the Travel List history.
+// Ticket management page — the booking's details plus Swap/Cancel/Complete
+// payment actions, as opposed to /admin/receipt/ticket which prints the
+// thermal slip. This is what "View" from the booking list opens.
+$router->get('/admin/bookings/ticket/{id}', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare(
+        "SELECT trip_passengers.*, trips.origin, trips.destination, trips.travel_date, trips.departure_time,
+                trips.status AS trip_status, booked.name AS booked_by_name
+         FROM trip_passengers
+         JOIN trips ON trips.id = trip_passengers.trip_id
+         LEFT JOIN admin_users booked ON booked.id = trip_passengers.created_by
+         WHERE trip_passengers.id = :id"
+    );
+    $stmt->execute(['id' => (int) $params['id']]);
+    $p = $stmt->fetch();
+
+    if (!$p) {
+        http_response_code(404);
+        exit('Not found');
+    }
+
+    $group = $pdo->prepare(
+        "SELECT trip_passengers.* FROM trip_passengers
+         WHERE group_token = :token AND trip_id = :trip_id ORDER BY seat_number"
+    );
+    $group->execute(['token' => $p['group_token'], 'trip_id' => $p['trip_id']]);
+    $passengers = $group->fetchAll() ?: [$p];
+
+    $trip = $pdo->prepare('SELECT bus_id, seat_layout, total_seats FROM trips JOIN buses ON buses.id = trips.bus_id WHERE trips.id = :id');
+    $trip->execute(['id' => $p['trip_id']]);
+    $busRow = $trip->fetch();
+    $layout = \App\Support\BusLayout::decode($busRow['seat_layout'] ?? null, (int) ($busRow['total_seats'] ?? 0));
+    $labels = \App\Support\BusLayout::labels($layout);
+    $takenStmt = $pdo->prepare("SELECT seat_number FROM trip_passengers WHERE trip_id = :trip AND payment_status != 'failed'");
+    $takenStmt->execute(['trip' => $p['trip_id']]);
+    $taken = $takenStmt->fetchAll(PDO::FETCH_COLUMN);
+    $availableSeats = [];
+    foreach (array_filter($layout['seats'], fn($seat) => empty($seat['staff'])) as $seat) {
+        if (!in_array($seat['number'], $taken, true)) {
+            $availableSeats[$seat['number']] = $labels[$seat['number']] ?? (string) $seat['number'];
+        }
+    }
+
+    return View::render('admin/bookings/ticket', [
+        'pageTitle' => 'Ticket information — Ambasa Liner Admin',
+        'activeNav' => 'bookings',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'ticket' => $p,
+        'passengers' => $passengers,
+        'canCancel' => ($_SESSION['admin_account_type'] ?? '') !== 'frontdesk',
+        'canTransfer' => \App\Services\SeatTransfer::allowed($_SESSION, ['status' => $p['trip_status']], $p),
+        'availableSeats' => $availableSeats,
+    ], 'admin');
+});
+
 $router->get('/admin/receipt/ticket/{id}', function ($request, $params) use ($requireAdmin) {
     $requireAdmin();
 
@@ -1428,22 +2059,57 @@ $router->get('/admin/receipt/ticket/{id}', function ($request, $params) use ($re
 
     $isReprint = $request->input('reprint') === '1';
     $adminId = (int) ($_SESSION['admin_id'] ?? 0);
-    $p['origin'] = $p['pickup_point'] ?: $p['origin'];
-    $p['destination'] = $p['dropoff_point'] ?: $p['destination'];
-    $servedBy = $p['booked_by_name'] ?: 'Online booking';
-
     if ($isReprint) {
         $pdo->prepare(
             'UPDATE trip_passengers SET reprint_count = reprint_count + 1, last_reprinted_at = NOW(), last_reprinted_by = :admin_id WHERE id = :id'
         )->execute(['admin_id' => $adminId, 'id' => $p['id']]);
-        $servedBy = $_SESSION['admin_name'] ?? $servedBy;
     }
 
     $paperSize = $_SESSION['admin_printer_paper_size'] ?? 'thermal80';
     $autoPrint = ($_SESSION['admin_printer_auto_print'] ?? '1') === '1';
+    $tickets = [$p];
+    $desk = ($_SESSION['admin_account_type'] ?? '') === 'frontdesk';
+    $sale = $desk && $request->input('sale') === '1' && !$isReprint;
+    $printJob = $_SESSION['ticket_print'][$p['id']] ?? null;
+    if ($sale && $p['group_token'] && $request->input('group') === '1') {
+        $group = $pdo->prepare("SELECT tp.*, t.origin, t.destination, t.travel_date, t.departure_time,
+                u.name AS booked_by_name
+            FROM trip_passengers tp JOIN trips t ON t.id=tp.trip_id LEFT JOIN admin_users u ON u.id=tp.created_by
+            WHERE tp.group_token=? AND tp.trip_id=? AND tp.created_by=? AND tp.channel='office' ORDER BY tp.id");
+        $group->execute([$p['group_token'],$p['trip_id'],$adminId]);
+        $tickets = $group->fetchAll();
+    }
+    if ($desk && array_diff(array_column($tickets, 'payment_status'), ['paid'])) {
+        header('Cache-Control: no-store');
+        return View::render('frontdesk/payment-status', [
+            'tripId'=>(int)$p['trip_id'],
+            'failed'=>in_array('failed', array_column($tickets,'payment_status'), true),
+            'waiting'=>$sale && !empty($p['mpesa_checkout_id']) && ($printJob['expires'] ?? 0) > time(),
+        ], null);
+    }
+    if ($sale) {
+        $autoPrint = ($printJob['expires'] ?? 0) > time();
+        unset($_SESSION['ticket_print'][$p['id']]);
+        header('Cache-Control: no-store');
+    }
+    $slips = array_map(fn($ticket) => ticket_slip($ticket, $isReprint), $tickets);
+    $preview = $request->input('preview') === '1';
+    return View::render('admin/receipt-slip', [
+        'slips'=>$slips, 'paperSize'=>$paperSize, 'autoPrint'=>$preview ? false : $autoPrint, 'hidePrintButton'=>$preview,
+        'nextTrip'=>$desk ? (int)$p['trip_id'] : null,
+        'smsFailed'=>$sale && !empty($printJob['smsFailed']),
+    ] + $slips[0], null);
+});
+
+function ticket_slip(array $p, bool $isReprint): array
+{
+    $p['origin'] = $p['pickup_point'] ?: $p['origin'];
+    $p['destination'] = $p['dropoff_point'] ?: $p['destination'];
+    $servedBy = $p['booked_by_name'] ?: 'Online booking';
+
     $verifyCode = 'T-' . $p['receipt_number'];
 
-    return View::render('admin/receipt-slip', [
+    return [
         'docType' => 'Ticket',
         'docNoLabel' => 'Ticket No.',
         'docNo' => 'BTC' . $p['id'],
@@ -1465,16 +2131,22 @@ $router->get('/admin/receipt/ticket/{id}', function ($request, $params) use ($re
             ['label' => 'Departure Time', 'value' => date('g:i A', strtotime($p['departure_time']))],
             ['label' => 'Fare Paid', 'value' => ucfirst($p['payment_method']) . ' ' . money($p['amount_paid'] ?: $p['amount'])],
         ],
-        'servedBy' => $servedBy,
+        'servedBy' => $isReprint ? ($_SESSION['admin_name'] ?? $servedBy) : $servedBy,
         'servedAt' => date('n/j/Y g:i a'),
         'reprinted' => $isReprint,
         'reprintedAt' => date('n/j/Y g:i a'),
         'qrUrl' => receipt_qr_url('https://ambasaliners.com/admin/verify/' . $verifyCode . '?h=' . receipt_verify_hash($verifyCode)),
         'logoPath' => setting('receipt_logo_path', '/assets/img/logo-ambasa-liner.png'),
-        'paperSize' => $paperSize,
-        'autoPrint' => $autoPrint,
-    ], null);
-});
+    ];
+}
+
+function open_ticket_sale(int $id, bool $group, bool $smsFailed): never
+{
+    $_SESSION['ticket_print'] = array_filter($_SESSION['ticket_print'] ?? [], fn($job) => $job['expires'] > time());
+    $_SESSION['ticket_print'][$id] = ['expires'=>time()+180, 'smsFailed'=>$smsFailed];
+    header('Location: /admin/receipt/ticket/'.$id.'?sale=1'.($group ? '&group=1' : ''), true, 303);
+    exit;
+}
 
 // Printable thermal/A4 parcel slip (send, receive or pickup), reprintable.
 $router->get('/admin/receipt/parcel/{id}', function ($request, $params) use ($requireAdmin) {
@@ -1660,6 +2332,17 @@ $router->post('/admin/printer-setup', function ($request) use ($requireAdmin) {
 // Internal messaging between admin accounts: admin/superadmin -> an office's
 // staff, manager -> their own office's staff, and manager <-> manager.
 require __DIR__.'/profile.php';
+
+// Lets admin/superadmin/manager pick between the current sidebar layout and
+// the frontdesk-style top-nav layout — purely a display preference.
+$router->get('/admin/layout-preference', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+    $_SESSION['admin_layout'] = $request->input('set') === 'classic' ? 'classic' : 'modern';
+    $back = (string) $request->input('back', '/admin/dashboard');
+    if (!str_starts_with($back, '/') || str_starts_with($back, '//')) $back = '/admin/dashboard';
+    header('Location: ' . $back);
+    exit;
+});
 
 $router->get('/admin/notifications', function ($request) use ($requireAdmin) {
     $requireAdmin();
@@ -1848,7 +2531,24 @@ $router->post('/admin/bookings/trips/{id}/assign-bus', function ($request, $para
 
     $busId = (int) $request->input('bus_id');
     if ($busId) {
-        Database::connection()->prepare('UPDATE trips SET bus_id = :bus_id WHERE id = :id')
+        $pdo = Database::connection();
+        $current = $pdo->prepare('SELECT bus_id FROM trips WHERE id = :id');
+        $current->execute(['id' => (int) $params['id']]);
+        $currentBusId = (int) $current->fetchColumn();
+
+        // Swapping the bus after people are already seated silently reshuffles
+        // every seat letter on screen (each bus has its own layout), even though
+        // nobody actually moved seats — that has caused real confusion with
+        // passengers and conductors. So once anyone is booked, the bus is locked;
+        // move individual passengers with Switch Seat instead if a bus must change.
+        $check = $pdo->prepare("SELECT 1 FROM trip_passengers WHERE trip_id = :id AND payment_status != 'failed' LIMIT 1");
+        $check->execute(['id' => (int) $params['id']]);
+        if ($busId !== $currentBusId && $check->fetch()) {
+            http_response_code(422);
+            exit('This trip already has booked passengers, so its bus can no longer be changed — that would silently reshuffle every seat letter. Use Switch Seat to move individual passengers if a different bus is truly needed.');
+        }
+
+        $pdo->prepare('UPDATE trips SET bus_id = :bus_id WHERE id = :id')
             ->execute(['bus_id' => $busId, 'id' => (int) $params['id']]);
     }
 
@@ -1872,7 +2572,22 @@ $router->post('/admin/bookings/trips/{id}/edit', function ($request, $params) us
     $price = (float) $request->input('price');
 
     if ($busId && $origin !== '' && $destination !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && preg_match('/^\d{2}:\d{2}$/', $time) && $price > 0) {
-        Database::connection()->prepare(
+        $pdo = Database::connection();
+        $current = $pdo->prepare('SELECT bus_id FROM trips WHERE id = :id');
+        $current->execute(['id' => (int) $params['id']]);
+        $currentBusId = (int) $current->fetchColumn();
+
+        // Same rule as /assign-bus: a bus swap on a trip that already has
+        // passengers silently reshuffles every seat letter, without anyone
+        // actually moving seats — so it's blocked once anyone is booked.
+        $check = $pdo->prepare("SELECT 1 FROM trip_passengers WHERE trip_id = :id AND payment_status != 'failed' LIMIT 1");
+        $check->execute(['id' => (int) $params['id']]);
+        if ($busId !== $currentBusId && $check->fetch()) {
+            http_response_code(422);
+            exit('This trip already has booked passengers, so its bus can no longer be changed — that would silently reshuffle every seat letter. Use Switch Seat to move individual passengers if a different bus is truly needed.');
+        }
+
+        $pdo->prepare(
             'UPDATE trips SET bus_id = :bus_id, origin = :origin, destination = :destination,
                 travel_date = :date, departure_time = :time, price = :price WHERE id = :id'
         )->execute([
@@ -1923,7 +2638,15 @@ $router->get('/admin/bookings/trip/{id}', function ($request, $params) use ($req
     $pdo->prepare(
         "UPDATE trip_passengers SET payment_status = 'failed'
          WHERE trip_id = :id AND payment_status = 'pending' AND channel = 'online'
-           AND created_at < NOW() - INTERVAL 15 MINUTE"
+           AND payment_method != 'manual' AND created_at < NOW() - INTERVAL 15 MINUTE"
+    )->execute(['id' => $trip['id']]);
+
+    // A manual-Paybill online booking waits on frontdesk approval instead —
+    // give it 6 hours before releasing the seat if nobody approves/rejects it.
+    $pdo->prepare(
+        "UPDATE trip_passengers SET payment_status = 'failed'
+         WHERE trip_id = :id AND payment_status = 'pending' AND channel = 'online'
+           AND payment_method = 'manual' AND created_at < NOW() - INTERVAL 6 HOUR"
     )->execute(['id' => $trip['id']]);
 
     // Office-reserved seats that are still unpaid by 3pm on travel day (buses
@@ -1935,9 +2658,22 @@ $router->get('/admin/bookings/trip/{id}', function ($request, $params) use ($req
            AND CONCAT(:travel_date, ' 15:00:00') <= NOW()"
     )->execute(['id' => $trip['id'], 'travel_date' => $trip['travel_date']]);
 
-    $seatColumns = Frontdesk::active() ? 'seat_number, payment_status' : '*';
-    $stmt = $pdo->prepare("SELECT {$seatColumns} FROM trip_passengers WHERE trip_id = :id AND payment_status != 'failed' ORDER BY seat_number ASC");
-    $stmt->execute(['id' => $trip['id']]);
+    if (Frontdesk::active()) {
+        $stmt = $pdo->prepare("SELECT seat_number, payment_status FROM trip_passengers WHERE trip_id = :id AND payment_status != 'failed' ORDER BY seat_number ASC");
+        $stmt->execute(['id' => $trip['id']]);
+    } else {
+        // booked_by_office_name identifies, for an office booking, exactly which
+        // office's staff made it — a trip can be booked from more than one office
+        // along the route, so "OFFICE" alone isn't enough for a superadmin to verify.
+        $stmt = $pdo->prepare(
+            "SELECT tp.*, booked.name AS booked_by_name, bookedOffice.name AS booked_by_office_name
+             FROM trip_passengers tp
+             LEFT JOIN admin_users booked ON booked.id = tp.created_by
+             LEFT JOIN offices bookedOffice ON bookedOffice.id = booked.office_id
+             WHERE tp.trip_id = :id AND tp.payment_status != 'failed' ORDER BY tp.seat_number ASC"
+        );
+        $stmt->execute(['id' => $trip['id']]);
+    }
     $passengers = $stmt->fetchAll();
 
     // Show all seat states before restricting front desk passenger details to their own sales.
@@ -1950,6 +2686,16 @@ $router->get('/admin/bookings/trip/{id}', function ($request, $params) use ($req
             $reservedSeats[] = (int) $p['seat_number'];
         }
     }
+    // Resets that can still be undone (not yet overtaken by a new booking
+    // on that same seat) — superadmin/admin/manager only, since only they
+    // can cancel a reservation in the first place.
+    $undoableResets = [];
+    if (!Frontdesk::active()) {
+        $resetStmt = $pdo->prepare("SELECT * FROM trip_passengers WHERE trip_id = :id AND payment_status = 'failed' ORDER BY seat_number ASC");
+        $resetStmt->execute(['id' => $trip['id']]);
+        $undoableResets = $resetStmt->fetchAll();
+    }
+
     if (Frontdesk::active()) {
         $mine = $pdo->prepare("SELECT * FROM trip_passengers WHERE trip_id=? AND created_by=?
             AND channel='office' AND payment_status!='failed' ORDER BY seat_number");
@@ -1986,12 +2732,24 @@ $router->get('/admin/bookings/trip/{id}', function ($request, $params) use ($req
         unset($stop);
     }
 
+    $schedule = null;
+    if (Frontdesk::active() && $trip['status'] === 'scheduled') {
+        $schedule = FrontdeskBooking::schedule($pdo, $trip['travel_date'], (int)($_SESSION['admin_office_id'] ?? 0),
+            $request->query, $trip);
+        if (!isset($schedule['runs'][$trip['id']])) {
+            header('Location: /admin/bookings?date='.$trip['travel_date'].'&unavailable=1');
+            exit;
+        }
+    }
+
     return View::render(Frontdesk::active() ? 'frontdesk/trip' : 'admin/bookings/travel-list', [
-        'pageTitle' => Frontdesk::active() ? 'Sell tickets' : 'Travel List — Ambasa Liner Admin',
+        'schedule' => $schedule,
+        'pageTitle' => Frontdesk::active() ? 'New booking' : 'Travel List — Ambasa Liner Admin',
         'activeNav' => 'bookings',
         'adminName' => $_SESSION['admin_name'] ?? 'Admin',
         'trip' => $trip,
         'passengers' => $passengers,
+        'undoableResets' => $undoableResets,
         'layout' => $layout,
         'seatLabels' => BusLayout::labels($layout),
         'booked' => $bookedSeats,
@@ -2027,18 +2785,190 @@ $router->post('/admin/bookings/trip/{id}/lock-seats', function ($request, $param
         http_response_code(422);
         exit('Keep the lock note within 255 characters.');
     }
+    if ($seats && $comment === null) {
+        http_response_code(422);
+        exit('Add a comment explaining why these seats are locked.');
+    }
+    $journey = '';
+    if (Frontdesk::active() && is_string($request->body['pickup'] ?? null) && is_string($request->body['dropoff'] ?? null)) {
+        $journey = '&'.http_build_query(['pickup'=>$request->body['pickup'],'dropoff'=>$request->body['dropoff']]);
+    }
     $pdo = Database::connection();
     $pdo->beginTransaction();
     if (!TripSeats::available($pdo, $tripId, $seats, (string)$request->input('lock_version'))) {
         $pdo->rollBack();
-        header('Location: /admin/bookings/trip/' . $tripId . '?error=seat_changed#seatMap');
+        header('Location: /admin/bookings/trip/' . $tripId . '?error=seat_changed'.$journey.'#seatMap');
         exit;
     }
-    $pdo->prepare('UPDATE trips SET locked_seats = :seats, locked_seats_comment = :comment WHERE id = :id')
-        ->execute(['seats' => $seats ? implode(',', $seats) : null, 'comment' => $seats ? $comment : null, 'id' => $tripId]);
+
+    // Seats stay grouped by the comment they were locked under — so locking
+    // a fresh batch of seats with a different reason shows as its own row
+    // on Staff Seats, instead of merging into one combined comment/list.
+    $groupsStmt = $pdo->prepare('SELECT locked_seats_groups FROM trips WHERE id = :id');
+    $groupsStmt->execute(['id' => $tripId]);
+    $groups = json_decode((string) $groupsStmt->fetchColumn(), true) ?: [];
+    foreach ($groups as &$g) {
+        $g['seats'] = array_values(array_intersect($g['seats'], $seats));
+    }
+    unset($g);
+    $groups = array_values(array_filter($groups, fn($g) => !empty($g['seats'])));
+
+    $existingSeats = [];
+    foreach ($groups as $g) $existingSeats = array_merge($existingSeats, $g['seats']);
+    $newSeats = array_values(array_diff($seats, $existingSeats));
+    if ($newSeats) {
+        $groups[] = ['seats' => $newSeats, 'comment' => $comment, 'by' => (int) $_SESSION['admin_id'], 'at' => date('Y-m-d H:i:s')];
+    }
+
+    $allSeats = [];
+    foreach ($groups as $g) $allSeats = array_merge($allSeats, $g['seats']);
+
+    $pdo->prepare('UPDATE trips SET locked_seats = :seats, locked_seats_comment = :comment,
+            locked_seats_by = :by, locked_seats_at = :at, locked_seats_groups = :groups WHERE id = :id')
+        ->execute([
+            'seats' => $allSeats ? implode(',', $allSeats) : null,
+            'comment' => $groups ? (end($groups)['comment'] ?? null) : null,
+            'by' => $groups ? (int) $_SESSION['admin_id'] : null,
+            'at' => $groups ? date('Y-m-d H:i:s') : null,
+            'groups' => $groups ? json_encode(array_values($groups)) : null,
+            'id' => $tripId,
+        ]);
     $pdo->commit();
 
-    header('Location: /admin/bookings/trip/' . $tripId . '?locks_saved=1#seatMap', true, 303);
+    header('Location: /admin/bookings/trip/' . $tripId . '?locks_saved=1'.$journey.'#seatMap', true, 303);
+    exit;
+});
+
+// Report of every upcoming trip with seats office staff have locked from
+// sale, and why — lets managers review locks made across the desk instead
+// of checking each trip's booking page one by one.
+$router->get('/admin/staff-seats', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!TripSeats::canLock()) {
+        http_response_code(403);
+        exit('Staff seats is unavailable for this account.');
+    }
+
+    $role = $_SESSION['admin_role'] ?? 'admin';
+    $officeId = $_SESSION['admin_office_id'] ?? null;
+    $where = ["trips.locked_seats IS NOT NULL", "trips.locked_seats != ''",
+        "trips.travel_date >= CURDATE()", "trips.status = 'scheduled'"];
+    $params = [];
+
+    if ($role !== 'superadmin' && $officeId) {
+        $where[] = '(trips.office_id = :office_id OR trips.office_id IS NULL)';
+        $params['office_id'] = $officeId;
+    }
+    $date = (string) $request->input('date', '');
+    if ($date !== '') {
+        $where[] = 'trips.travel_date = :date';
+        $params['date'] = $date;
+    }
+    $route = (string) $request->input('route', '');
+    if ($route !== '' && str_contains($route, '|')) {
+        [$origin, $destination] = explode('|', $route, 2);
+        $where[] = 'trips.origin = :origin AND trips.destination = :destination';
+        $params['origin'] = $origin;
+        $params['destination'] = $destination;
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare(
+        "SELECT trips.id, trips.origin, trips.destination, trips.travel_date, trips.departure_time,
+                trips.locked_seats_groups, buses.seat_layout, buses.total_seats
+         FROM trips
+         JOIN buses ON buses.id = trips.bus_id
+         WHERE " . implode(' AND ', $where) . "
+         ORDER BY trips.travel_date, trips.departure_time"
+    );
+    $stmt->execute($params);
+
+    $trips = $stmt->fetchAll();
+    $byIds = [];
+    foreach ($trips as $trip) {
+        foreach (json_decode((string) $trip['locked_seats_groups'], true) ?: [] as $g) {
+            if (!empty($g['by'])) $byIds[(int) $g['by']] = true;
+        }
+    }
+    $byNames = [];
+    if ($byIds) {
+        $ids = implode(',', array_map('intval', array_keys($byIds)));
+        foreach ($pdo->query("SELECT id, name FROM admin_users WHERE id IN ($ids)") as $u) {
+            $byNames[(int) $u['id']] = $u['name'];
+        }
+    }
+
+    $rows = [];
+    foreach ($trips as $trip) {
+        $layout = BusLayout::decode($trip['seat_layout'], (int) $trip['total_seats']);
+        $labels = BusLayout::labels($layout);
+        $groups = json_decode((string) $trip['locked_seats_groups'], true) ?: [];
+        foreach ($groups as $index => $g) {
+            $seatLabels = [];
+            foreach ($g['seats'] ?? [] as $seat) $seatLabels[] = $labels[(int) $seat] ?? $seat;
+            $rows[] = $trip + [
+                'group_index' => $index,
+                'seat_labels' => $seatLabels,
+                'locked_seats_comment' => $g['comment'] ?? null,
+                'locked_seats_at' => $g['at'] ?? null,
+                'locked_by_name' => $byNames[(int) ($g['by'] ?? 0)] ?? null,
+            ];
+        }
+    }
+
+    $routes = $pdo->query('SELECT DISTINCT origin, destination FROM trips ORDER BY origin, destination')->fetchAll();
+
+    return View::render('admin/staff-seats', [
+        'pageTitle' => 'Staff Seats — Ambasa Liner Admin',
+        'activeNav' => 'staff-seats',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'rows' => $rows,
+        'routes' => $routes,
+        'date' => $date,
+        'route' => $route,
+    ], 'admin');
+});
+
+// Unlock just one locked-seats group (one row on the Staff Seats report) —
+// its seats become sellable again immediately; other groups on the same
+// trip, locked under a different comment, are left untouched.
+$router->post('/admin/staff-seats/{id}/delete', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+    if (!TripSeats::canLock()) {
+        http_response_code(403);
+        exit('Seat locking is unavailable for this account.');
+    }
+
+    $tripId = (int) $params['id'];
+    $groupIndex = (int) $request->input('group_index', -1);
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT locked_seats_groups FROM trips WHERE id = :id');
+    $stmt->execute(['id' => $tripId]);
+    $groups = json_decode((string) $stmt->fetchColumn(), true) ?: [];
+    unset($groups[$groupIndex]);
+    $groups = array_values($groups);
+
+    $allSeats = [];
+    foreach ($groups as $g) $allSeats = array_merge($allSeats, $g['seats'] ?? []);
+
+    $pdo->prepare('UPDATE trips SET locked_seats = :seats, locked_seats_comment = :comment,
+            locked_seats_by = :by, locked_seats_at = :at, locked_seats_groups = :groups WHERE id = :id')
+        ->execute([
+            'seats' => $allSeats ? implode(',', $allSeats) : null,
+            'comment' => $groups ? (end($groups)['comment'] ?? null) : null,
+            'by' => $groups ? (int) ($groups[array_key_last($groups)]['by'] ?? 0) : null,
+            'at' => $groups ? (end($groups)['at'] ?? null) : null,
+            'groups' => $groups ? json_encode($groups) : null,
+            'id' => $tripId,
+        ]);
+
+    header('Location: /admin/staff-seats', true, 303);
     exit;
 });
 
@@ -2380,7 +3310,7 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
             if (mb_strlen($identity)>30 || !in_array($gender,['','male','female'],true)) {
                 http_response_code(422); exit('Check the passenger ID and gender.');
             }
-            $seatPassengers[] = ['seat' => $seat, 'name' => $seatName, 'identity'=>$identity, 'gender'=>$gender, 'phone' => trim((string) ($phonesRaw[$i] ?? ''))];
+            $seatPassengers[] = ['seat' => $seat, 'name' => $seatName, 'identity'=>$identity, 'gender'=>$gender, 'phone' => Sms::localMobile((string) ($phonesRaw[$i] ?? ''))];
         }
     }
     $seats = array_values(array_unique(array_column($seatPassengers, 'seat')));
@@ -2399,6 +3329,8 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
     }
     $pickupPoint = $segment['start']['name'];
     $dropoffPoint = $segment['end']['name'];
+    $journey = $accountType === 'frontdesk'
+        ? '&'.http_build_query(['pickup'=>$pickupPoint,'dropoff'=>$dropoffPoint]) : '';
     $dropOffOfficeId = $request->input('dropoff_key') === 'direct' ? null : $segment['end']['office_id'];
     $hasLuggage = $request->input('has_luggage') ? 1 : 0;
     $luggageDesc = trim((string) $request->input('luggage_description')) ?: null;
@@ -2415,6 +3347,21 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
     $paymentReference = trim((string) $request->input('payment_reference', ''));
     $bookingAction = (string) $request->input('action', 'pay');
     $amountPaid = (float) $request->input('amount_paid', 0);
+    $mpesaMode = null;
+
+    if ($accountType === 'frontdesk') {
+        foreach ($seatPassengers as $sp) {
+            if (!preg_match('/^254[17][0-9]{8}$/D', Sms::normalizePhone($sp['phone']))) {
+                http_response_code(422);
+                exit('Enter a valid Kenyan mobile number for each passenger to receive the ticket.');
+            }
+        }
+        if ($bookingAction !== 'reserve' && (!in_array($paymentMethod, ['cash','manual','mpesa'], true)
+            || ($paymentMethod === 'manual' && $paymentReference === ''))) {
+            http_response_code(422);
+            exit('Choose a payment method and enter the payment reference for manual payments.');
+        }
+    }
 
     $seatFare = $segment['price'];
     $fare = $seatFare * count($seats) + (float) ($parcelPrice ?: 0);
@@ -2430,6 +3377,7 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
         if (!Daraja::isConfigured()) {
             try {
                 $paymentReference = \App\Services\ManualMpesa::reference($request->body);
+                $mpesaMode = \App\Services\ManualMpesa::mode($request->body);
             } catch (DomainException $error) {
                 http_response_code(422);
                 exit($error->getMessage());
@@ -2448,19 +3396,6 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
         exit;
     }
 
-    foreach ($seatPassengers as $sp) {
-        $dupStmt = $pdo->prepare(
-            "SELECT passenger_name FROM trip_passengers
-             WHERE trip_id = :trip AND payment_status != 'failed'
-               AND (LOWER(passenger_name) = LOWER(:name) OR (phone = :phone AND phone IS NOT NULL AND phone != ''))"
-        );
-        $dupStmt->execute(['trip' => $tripId, 'name' => $sp['name'], 'phone' => $sp['phone']]);
-        if ($dupStmt->fetchColumn()) {
-            header('Location: /admin/bookings/trip/' . $tripId . '?error=duplicate_passenger');
-            exit;
-        }
-    }
-
     $groupToken = generate_receipt_number();
     $paymentStatus = $amountPaid >= $fare ? 'paid' : 'pending';
     $amountPaidPerSeat = round($amountPaid / count($seatPassengers), 2);
@@ -2469,7 +3404,7 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
     $pdo->beginTransaction();
     if (!TripSeats::available($pdo, $tripId, array_column($seatPassengers, 'seat'))) {
         $pdo->rollBack();
-        header('Location: /admin/bookings/trip/' . $tripId . '?error=seat_changed#seatMap');
+        header('Location: /admin/bookings/trip/' . $tripId . '?error=seat_changed'.$journey.'#seatMap');
         exit;
     }
     foreach ($seatPassengers as $i => $sp) {
@@ -2483,11 +3418,11 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
             'INSERT INTO trip_passengers
                 (trip_id, seat_number, seat_label, passenger_name, phone, id_number, gender, drop_off_office_id, has_luggage, luggage_description,
                  has_parcel, parcel_description, parcel_weight_kg, parcel_count, parcel_price,
-                 channel, created_by, payment_method, payment_status, amount, amount_paid, payment_reference, receipt_number, pnr, pickup_point, dropoff_point, group_token)
+                 channel, created_by, payment_method, payment_status, amount, amount_paid, payment_reference, mpesa_mode, receipt_number, pnr, pickup_point, dropoff_point, group_token)
              VALUES
                 (:trip_id, :seat, :seat_label, :name, :phone, :identity, :gender, :drop_off_office_id, :has_luggage, :luggage_desc,
                  :has_parcel, :parcel_desc, :parcel_weight, :parcel_count, :parcel_price,
-                 "office", :created_by, :payment_method, :payment_status, :amount, :amount_paid, :payment_reference, :receipt, :pnr, :pickup_point, :dropoff_point, :group_token)'
+                 "office", :created_by, :payment_method, :payment_status, :amount, :amount_paid, :payment_reference, :mpesa_mode, :receipt, :pnr, :pickup_point, :dropoff_point, :group_token)'
         )->execute([
             'trip_id' => $tripId,
             'created_by' => $_SESSION['admin_id'] ?? null,
@@ -2509,6 +3444,7 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
             'amount' => $rowAmount,
             'amount_paid' => $paymentStatus==='paid' ? $rowAmount : $amountPaidPerSeat,
             'payment_reference' => $bookingAction!=='reserve' && in_array($paymentMethod,['mpesa','manual'],true) ? $paymentReference : null,
+            'mpesa_mode' => $mpesaMode,
             'receipt' => $receipt,
             'pnr' => $pnr,
             'pickup_point' => $pickupPoint,
@@ -2520,7 +3456,7 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
         PassengerProfiles::save($pdo,$passengerId);
         $insertedRows[] = [
             'id' => $passengerId,
-            'name' => $sp['name'],
+            'name' => $sp['name'], 'phone'=>$sp['phone'], 'receipt'=>$receipt,
             'seat' => $seatLabel,
             'pnr' => $pnr,
             'amount' => $rowAmount,
@@ -2528,45 +3464,40 @@ $router->post('/admin/bookings/trip/{id}/add', function ($request, $params) use 
     }
 
     $pdo->commit();
-    if ($bookingAction === 'reserve') {
-        // Held, unpaid — no STK push, no simulated payment, no ticket SMS.
-        // The 3pm auto-release above will free these seats again if no
-        // payment is ever recorded.
-    } elseif ($paymentMethod === 'mpesa' && $phone && Daraja::isConfigured()) {
-        $msisdn = preg_replace('/^0/', '254', $phone);
-        $result = Daraja::stkPush($msisdn, (int) round($fare), $groupToken, 'Ambasa Liner ticket');
+    $smsFailed = false;
+    $promptSent = false;
+    if ($bookingAction !== 'reserve' && $paymentMethod === 'mpesa' && $phone && Daraja::isConfigured()) {
+        $result = Daraja::stkPush(Sms::normalizePhone($phone), (int) round($fare), $groupToken, 'Ambasa Liner ticket');
         if ($result['ok']) {
             $pdo->prepare('UPDATE trip_passengers SET mpesa_checkout_id = :c WHERE group_token = :g')
                 ->execute(['c' => $result['checkout_request_id'], 'g' => $groupToken]);
+            $promptSent = true;
         }
-    } elseif ($paymentMethod === 'mpesa' && $paymentStatus==='paid' && $phone) {
+    } elseif ($paymentStatus === 'paid' && $bookingAction !== 'reserve') {
+        $template = match ($paymentMethod) {
+            'mpesa'=>'ticket_mpesa_paid', 'manual'=>'ticket_manual_paid', default=>'ticket_cash_paid',
+        };
         foreach ($insertedRows as $row) {
-            Sms::sendTemplate('ticket_mpesa_paid', $phone, [
-                'name' => $row['name'], 'seat' => $row['seat'], 'origin' => $pickupPoint, 'destination' => $dropoffPoint,
-                'pickup' => $pickupPoint, 'travel_date' => date('d M Y', strtotime($trip['travel_date'])),
-                'departure_time' => date('H:i', strtotime($trip['departure_time'])), 'pnr' => $row['pnr'],
-                'booking_id' => $row['id'], 'cost' => money($row['amount']), 'receipt' => $groupToken, 'bus' => $trip['bus_name'],
-            ]);
+            $recipient = $row['phone'] ?: $phone;
+            if (!$recipient || !Sms::sendTemplate($template, $recipient, [
+                'name'=>$row['name'], 'seat'=>$row['seat'], 'origin'=>$pickupPoint, 'destination'=>$dropoffPoint,
+                'pickup'=>$pickupPoint, 'travel_date'=>date('d M Y', strtotime($trip['travel_date'])),
+                'departure_time'=>date('H:i', strtotime($trip['departure_time'])), 'pnr'=>$row['pnr'],
+                'booking_id'=>$row['id'], 'cost'=>money($row['amount']), 'amount'=>money($row['amount']),
+                'receipt'=>$row['receipt'], 'reference'=>$paymentReference, 'bus'=>$trip['bus_name'],
+            ])) $smsFailed = true;
         }
-    } elseif ($paymentMethod === 'manual' && $paymentStatus === 'paid' && $phone) {
-        foreach ($insertedRows as $row) {
-            Sms::sendTemplate('ticket_manual_paid', $phone, [
-                'name' => $row['name'], 'seat' => $row['seat'], 'origin' => $pickupPoint, 'destination' => $dropoffPoint,
-                'pickup' => $pickupPoint, 'travel_date' => date('d M Y', strtotime($trip['travel_date'])),
-                'departure_time' => date('H:i', strtotime($trip['departure_time'])), 'pnr' => $row['pnr'],
-                'booking_id' => $row['id'], 'cost' => money($row['amount']), 'receipt' => $groupToken,
-                'reference' => $paymentReference, 'bus' => $trip['bus_name'],
-            ]);
+    }
+
+    if ($accountType === 'frontdesk') {
+        if ($bookingAction !== 'reserve' && ($paymentStatus === 'paid' || $promptSent)) {
+            open_ticket_sale($insertedRows[0]['id'], count($insertedRows) > 1, $smsFailed);
         }
-    } elseif ($paymentStatus === 'paid' && $phone) {
-        foreach ($insertedRows as $row) {
-            Sms::sendTemplate('ticket_cash_paid', $phone, [
-                'name' => $row['name'], 'seat' => $row['seat'], 'origin' => $pickupPoint, 'destination' => $dropoffPoint,
-                'pickup' => $pickupPoint, 'travel_date' => date('d M Y', strtotime($trip['travel_date'])),
-                'departure_time' => date('H:i', strtotime($trip['departure_time'])), 'pnr' => $row['pnr'],
-                'booking_id' => $row['id'], 'cost' => money($row['amount']), 'receipt' => $groupToken, 'bus' => $trip['bus_name'],
-            ]);
-        }
+        // Land on the ticket's own management page — Swap/Cancel/Complete
+        // payment/etc. — instead of bouncing back to the bare trip page.
+        $notice = $bookingAction !== 'reserve' && $paymentMethod === 'mpesa' && !$promptSent ? '?prompt_failed=1' : '';
+        header('Location: /admin/bookings/ticket/' . $insertedRows[0]['id'] . $notice, true, 303);
+        exit;
     }
 
     // Stay on this page and show the printable receipt right here instead of
@@ -2607,18 +3538,309 @@ $router->post('/admin/bookings/passenger/{id}/reset', function ($request, $param
     }
 
     $pdo = Database::connection();
-    $stmt = $pdo->prepare('SELECT trip_id FROM trip_passengers WHERE id = :id');
+    $stmt = $pdo->prepare("SELECT trip_id, channel, payment_status, amount_paid, mpesa_checkout_id, boarded FROM trip_passengers WHERE id = :id");
     $stmt->execute(['id' => (int) $params['id']]);
-    $tripId = $stmt->fetchColumn();
+    $passenger = $stmt->fetch();
+    $tripId = $passenger['trip_id'] ?? null;
+
+    // Frontdesk can reserve a seat but not un-reserve one — only manager/
+    // admin/superadmin may cancel an existing reservation.
+    $isReservation = $passenger && $passenger['channel'] === 'office'
+        && $passenger['payment_status'] === 'pending' && (float) $passenger['amount_paid'] === 0.0;
+    if ($isReservation && ($_SESSION['admin_account_type'] ?? '') === 'frontdesk') {
+        http_response_code(403);
+        exit('Only a manager, admin or superadmin can cancel a reservation.');
+    }
+
+    // Snapshot the pre-reset state so this can be undone — overwritten on
+    // every reset, so only the most recent reset of a booking can be undone.
+    $backup = $passenger ? json_encode([
+        'payment_status' => $passenger['payment_status'],
+        'amount_paid' => $passenger['amount_paid'],
+        'mpesa_checkout_id' => $passenger['mpesa_checkout_id'],
+        'boarded' => $passenger['boarded'],
+    ]) : null;
 
     $pdo->prepare(
         "UPDATE trip_passengers
-         SET payment_status = 'failed', amount_paid = 0, mpesa_checkout_id = NULL, boarded = 0
+         SET payment_status = 'failed', amount_paid = 0, mpesa_checkout_id = NULL, boarded = 0, reset_backup = :backup
          WHERE id = :id"
-    )->execute(['id' => (int) $params['id']]);
+    )->execute(['backup' => $backup, 'id' => (int) $params['id']]);
 
     $redirect = (string) $request->input('redirect', '');
     header('Location: ' . ($redirect !== '' ? $redirect : '/admin/bookings/trip/' . ($tripId ?: '')));
+    exit;
+});
+
+$router->post('/admin/bookings/passenger/{id}/undo-reset', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare('SELECT * FROM trip_passengers WHERE id = :id');
+    $stmt->execute(['id' => (int) $params['id']]);
+    $passenger = $stmt->fetch();
+    $tripId = $passenger['trip_id'] ?? null;
+
+    if (!$passenger || $passenger['payment_status'] !== 'failed') {
+        http_response_code(422);
+        exit('There is nothing to undo for this booking.');
+    }
+
+    // Someone else may have taken this seat since it was freed — never
+    // silently double-book it, refuse the undo instead.
+    $conflict = $pdo->prepare(
+        "SELECT id FROM trip_passengers WHERE trip_id = :trip AND seat_number = :seat AND id != :id AND payment_status != 'failed'"
+    );
+    $conflict->execute(['trip' => $passenger['trip_id'], 'seat' => $passenger['seat_number'], 'id' => $passenger['id']]);
+    if ($conflict->fetch()) {
+        http_response_code(409);
+        exit('That seat has since been booked by someone else — this reset can no longer be undone.');
+    }
+
+    // Prefer the exact pre-reset snapshot when one was saved; otherwise
+    // this reset predates that feature, so fall back to the receipt's own
+    // stored amount (the booking's name, phone, seat and receipt number
+    // are never touched by a reset, so this is still the right amount).
+    $backup = $passenger['reset_backup'] !== null ? json_decode($passenger['reset_backup'], true) : null;
+    $status = $backup['payment_status'] ?? 'paid';
+    $amount = $backup['amount_paid'] ?? $passenger['amount'];
+    $checkout = $backup['mpesa_checkout_id'] ?? $passenger['mpesa_checkout_id'];
+    $boarded = $backup['boarded'] ?? 0;
+
+    $pdo->prepare(
+        "UPDATE trip_passengers
+         SET payment_status = :status, amount_paid = :amount, mpesa_checkout_id = :checkout, boarded = :boarded, reset_backup = NULL
+         WHERE id = :id"
+    )->execute([
+        'status' => $status, 'amount' => $amount,
+        'checkout' => $checkout, 'boarded' => $boarded,
+        'id' => (int) $params['id'],
+    ]);
+
+    $redirect = (string) $request->input('redirect', '');
+    header('Location: ' . ($redirect !== '' ? $redirect : '/admin/bookings/trip/' . ($tripId ?: '')));
+    exit;
+});
+
+// Switch Seat — its own page, not buried inside the Travel List, so a
+// superadmin/admin can move a paid passenger to a different seat, or onto
+// a completely different trip (a different date, time or destination),
+// without having to open the trip the passenger is currently on.
+$router->get('/admin/switch-seat', function ($request) use ($requireAdmin) {
+    $requireAdmin();
+    $role = $_SESSION['admin_account_type'] ?? '';
+    if (!in_array($role, ['admin', 'superadmin'], true)) {
+        http_response_code(403);
+        exit('This page is only available to admin and superadmin accounts.');
+    }
+
+    $pdo = Database::connection();
+
+    // Every seat map this page needs comes from the same lookup: the bus
+    // layout, who (if anyone) is sitting in each non-staff seat, and the
+    // trip's own details — so a passenger can be dragged straight off their
+    // seat button onto an empty one, with nothing to search for first.
+    $loadSeatMap = function (int $tripId) use ($pdo): ?array {
+        if ($tripId <= 0) return null;
+        $stmt = $pdo->prepare(
+            "SELECT trips.*, buses.seat_layout, buses.total_seats FROM trips
+             JOIN buses ON buses.id = trips.bus_id WHERE trips.id = :id"
+        );
+        $stmt->execute(['id' => $tripId]);
+        $trip = $stmt->fetch();
+        if (!$trip) return null;
+
+        $layout = BusLayout::decode($trip['seat_layout'] ?? null, (int) $trip['total_seats']);
+        $seatLabels = BusLayout::labels($layout);
+
+        $pax = $pdo->prepare(
+            "SELECT id, seat_number, passenger_name, phone, receipt_number, payment_status, boarded
+             FROM trip_passengers WHERE trip_id = :id AND payment_status != 'failed'"
+        );
+        $pax->execute(['id' => $tripId]);
+        $bySeat = [];
+        foreach ($pax->fetchAll() as $p) {
+            $bySeat[(int) $p['seat_number']] = $p;
+        }
+
+        $seats = [];
+        foreach ($layout['seats'] ?? [] as $s) {
+            $num = (int) $s['number'];
+            $occupant = empty($s['staff']) ? ($bySeat[$num] ?? null) : null;
+            $seats[] = [
+                'number' => $num,
+                'label' => $seatLabels[$num] ?? (string) $num,
+                'row' => (int) ($s['row'] ?? 0),
+                'col' => (int) ($s['col'] ?? 0),
+                'staff' => !empty($s['staff']),
+                'vip' => !empty($s['vip']),
+                'occupant' => $occupant ? [
+                    'id' => (int) $occupant['id'],
+                    'name' => $occupant['passenger_name'],
+                    'phone' => $occupant['phone'],
+                    'receipt' => $occupant['receipt_number'],
+                    'movable' => $occupant['payment_status'] === 'paid' && !$occupant['boarded'],
+                ] : null,
+            ];
+        }
+
+        return ['trip' => $trip, 'seats' => $seats, 'rows' => (int) $layout['rows'], 'cols' => (int) $layout['cols']];
+    };
+
+    $trips = $pdo->query(
+        "SELECT trips.id, trips.travel_date, trips.departure_time, trips.origin, trips.destination
+         FROM trips WHERE trips.status = 'scheduled' AND trips.travel_date >= CURDATE()
+         ORDER BY trips.travel_date ASC, trips.departure_time ASC LIMIT 200"
+    )->fetchAll();
+
+    $fromTripId = (int) $request->input('from_trip', $trips[0]['id'] ?? 0);
+    $toTripId = (int) $request->input('to_trip', $fromTripId);
+
+    $fromMap = $loadSeatMap($fromTripId);
+    $toMap = $toTripId === $fromTripId ? $fromMap : $loadSeatMap($toTripId);
+
+    return View::render('admin/bookings/switch-seat', [
+        'pageTitle' => 'Switch Seat — Ambasa Liner Admin',
+        'activeNav' => 'switch-seat',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'trips' => $trips, 'fromTripId' => $fromTripId, 'toTripId' => $toTripId,
+        'fromMap' => $fromMap, 'toMap' => $toMap,
+    ], 'admin');
+});
+
+$router->post('/admin/switch-seat/{id}', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+    $role = $_SESSION['admin_account_type'] ?? '';
+    if (!in_array($role, ['admin', 'superadmin'], true)) {
+        http_response_code(403);
+        exit('This page is only available to admin and superadmin accounts.');
+    }
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $toTripId = (int) $request->input('to_trip_id');
+    $seatNumber = (int) $request->input('seat_number');
+    $fromTripId = (int) $request->input('from_trip_id', $toTripId);
+
+    try {
+        $result = SeatTransfer::transferToTrip(Database::connection(), $_SESSION, (int) $params['id'], $toTripId, $seatNumber);
+        \App\Services\ActivityLog::record(Database::connection(), (int) $_SESSION['admin_id'], $_SESSION['admin_name'] ?? null,
+            $_SESSION['admin_account_type'] ?? null, 'POST', $request->path,
+            "Switched {$result['passenger_name']} from trip {$result['from_trip_id']} to trip {$result['to_trip_id']}, seat {$seatNumber}");
+        header('Location: /admin/switch-seat?from_trip=' . $fromTripId . '&to_trip=' . $toTripId . '&switched=1');
+    } catch (DomainException $error) {
+        http_response_code(422);
+        exit(e($error->getMessage()) . ' Go back and try again.');
+    }
+    exit;
+});
+
+// Seat Issues — superadmin-only list of passengers who, right now, don't
+// actually hold a real seat (their seat_number is staff-only or shared with
+// someone else, almost always from a bus being swapped on a trip that
+// already had passengers). Superadmin either gives them a real seat or
+// removes them — removal never deletes the row, it only marks it removed,
+// so the full original booking stays on file permanently.
+$router->get('/admin/seat-issues', function ($request) use ($requireSuperadmin) {
+    $requireSuperadmin();
+    $pdo = Database::connection();
+    $problems = SeatIntegrity::findProblems($pdo);
+
+    return View::render('admin/bookings/seat-issues', [
+        'pageTitle' => 'Seat Issues — Ambasa Liner Admin',
+        'activeNav' => 'seat-issues',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'problems' => $problems,
+    ], 'admin');
+});
+
+$router->post('/admin/seat-issues/{id}/assign', function ($request, $params) use ($requireSuperadmin) {
+    $requireSuperadmin();
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $seatNumber = (int) $request->input('seat_number');
+    $stmt = $pdo->prepare(
+        'SELECT trip_passengers.*, trips.bus_id FROM trip_passengers
+         JOIN trips ON trips.id = trip_passengers.trip_id WHERE trip_passengers.id = :id'
+    );
+    $stmt->execute(['id' => (int) $params['id']]);
+    $passenger = $stmt->fetch();
+    if (!$passenger) {
+        http_response_code(404);
+        exit('Booking not found.');
+    }
+
+    $bus = $pdo->prepare('SELECT seat_layout, total_seats FROM buses WHERE id = :id');
+    $bus->execute(['id' => $passenger['bus_id']]);
+    $busRow = $bus->fetch();
+    $layout = BusLayout::decode($busRow['seat_layout'] ?? null, (int) $busRow['total_seats']);
+    $valid = array_column(array_filter($layout['seats'] ?? [], fn($s) => empty($s['staff'])), 'number');
+    if (!in_array($seatNumber, $valid, true)) {
+        http_response_code(422);
+        exit('That is not a real passenger seat on this bus.');
+    }
+
+    $conflict = $pdo->prepare(
+        "SELECT id FROM trip_passengers WHERE trip_id = :trip AND seat_number = :seat AND id != :id AND payment_status != 'failed'"
+    );
+    $conflict->execute(['trip' => $passenger['trip_id'], 'seat' => $seatNumber, 'id' => $passenger['id']]);
+    if ($conflict->fetch()) {
+        http_response_code(409);
+        exit('That seat is already taken by someone else.');
+    }
+
+    $newLabel = BusLayout::labels($layout)[$seatNumber] ?? (string) $seatNumber;
+    $pdo->prepare('UPDATE trip_passengers SET seat_number = :seat, seat_label = :label WHERE id = :id')
+        ->execute(['seat' => $seatNumber, 'label' => $newLabel, 'id' => $passenger['id']]);
+
+    \App\Services\ActivityLog::record($pdo, (int) $_SESSION['admin_id'], $_SESSION['admin_name'] ?? null,
+        $_SESSION['admin_account_type'] ?? null, 'POST', $request->path,
+        "Gave {$passenger['passenger_name']} (receipt {$passenger['receipt_number']}) a real seat: {$newLabel}");
+
+    header('Location: /admin/seat-issues?fixed=1');
+    exit;
+});
+
+$router->post('/admin/seat-issues/{id}/remove', function ($request, $params) use ($requireSuperadmin) {
+    $requireSuperadmin();
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $reason = trim((string) $request->input('reason', ''));
+    $stmt = $pdo->prepare('SELECT passenger_name, receipt_number FROM trip_passengers WHERE id = :id');
+    $stmt->execute(['id' => (int) $params['id']]);
+    $passenger = $stmt->fetch();
+    if (!$passenger) {
+        http_response_code(404);
+        exit('Booking not found.');
+    }
+
+    // Never a real delete — the row and every detail on it (name, phone,
+    // receipt, amount paid) stays in the database forever. Only its active
+    // status changes, and removed_at/removed_by/removed_reason record why.
+    $pdo->prepare(
+        "UPDATE trip_passengers SET payment_status = 'failed', removed_at = NOW(), removed_by = :by, removed_reason = :reason WHERE id = :id"
+    )->execute(['by' => $_SESSION['admin_id'], 'reason' => $reason !== '' ? $reason : null, 'id' => (int) $params['id']]);
+
+    \App\Services\ActivityLog::record($pdo, (int) $_SESSION['admin_id'], $_SESSION['admin_name'] ?? null,
+        $_SESSION['admin_account_type'] ?? null, 'POST', $request->path,
+        "Removed {$passenger['passenger_name']} (receipt {$passenger['receipt_number']}) from their trip — no valid seat" . ($reason !== '' ? ": {$reason}" : ''));
+
+    header('Location: /admin/seat-issues?removed=1');
     exit;
 });
 
@@ -2677,16 +3899,22 @@ $router->post('/admin/bookings/passenger/{id}/collect-payment', function ($reque
     $p = $stmt->fetch();
 
     if ($p && $p['payment_status'] === 'pending') {
-        $pdo->prepare("UPDATE trip_passengers SET payment_status = 'paid', amount_paid = amount WHERE id = :id")
-            ->execute(['id' => $p['id']]);
+        $collect = $pdo->prepare("UPDATE trip_passengers SET payment_status = 'paid', amount_paid = amount
+            WHERE id = :id AND payment_status = 'pending'");
+        $collect->execute(['id' => $p['id']]);
 
+        if (!$collect->rowCount()) {
+            header('Location: /admin/bookings/trip/'.$p['trip_id'], true, 303);
+            exit;
+        }
+        $sent = false;
         if ($p['phone']) {
-            Sms::sendTemplate('ticket_cash_paid', $p['phone'], [
+            $sent = Sms::sendTemplate('ticket_cash_paid', $p['phone'], [
                 'receipt' => $p['receipt_number'] ?? $p['group_token'],
                 'name' => $p['passenger_name'],
                 'seat' => $p['seat_label'],
-                'origin' => $p['origin'],
-                'destination' => $p['destination'],
+                'origin' => $p['pickup_point'] ?: $p['origin'],
+                'destination' => $p['dropoff_point'] ?: $p['destination'],
                 'pickup' => $p['pickup_point'] ?: $p['origin'],
                 'travel_date' => date('d M Y', strtotime($p['travel_date'])),
                 'departure_time' => date('H:i', strtotime($p['departure_time'])),
@@ -2697,41 +3925,12 @@ $router->post('/admin/bookings/passenger/{id}/collect-payment', function ($reque
                 'bus' => $p['bus_name'],
             ]);
         }
+        if (($_SESSION['admin_account_type'] ?? '') === 'frontdesk') {
+            open_ticket_sale((int)$p['id'], false, !$sent);
+        }
     }
 
     header('Location: /admin/bookings/trip/' . ($p['trip_id'] ?? ''));
-    exit;
-});
-
-$router->post('/admin/bookings/trip/{id}/notify-all', function ($request, $params) use ($requireAdmin) {
-    $requireAdmin();
-
-    if (!csrf_verify($request->input('_token'))) {
-        http_response_code(419);
-        exit('Session expired, please go back and try again.');
-    }
-
-    $tripId = (int) $params['id'];
-    $pdo = Database::connection();
-    $stmt = $pdo->prepare(
-        'SELECT trip_passengers.*, trips.origin, trips.destination, trips.departure_time
-         FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
-         WHERE trip_passengers.trip_id = :id AND trip_passengers.phone IS NOT NULL'
-    );
-    $stmt->execute(['id' => $tripId]);
-
-    foreach ($stmt->fetchAll() as $p) {
-        Sms::sendTemplate('trip_reminder', $p['phone'], [
-            'name' => $p['passenger_name'],
-            'origin' => $p['origin'],
-            'destination' => $p['destination'],
-            'time' => date('H:i', strtotime($p['departure_time'])),
-            'seat' => $p['seat_label'],
-            'receipt' => $p['receipt_number'] ?? '',
-        ]);
-    }
-
-    header('Location: /admin/bookings/trip/' . $tripId);
     exit;
 });
 
@@ -2759,8 +3958,7 @@ $router->post('/admin/bookings/passenger/{id}/transfer', function ($request, $pa
         $tripId = SeatTransfer::transfer(
             Database::connection(), $_SESSION, (int) $params['id'],
             (string) $request->input('previous_name'),
-            trim((string) $request->input('passenger_name')),
-            preg_replace('/[\s-]+/', '', (string) $request->input('phone'))
+            (int) $request->input('seat_number')
         );
         header('Location: /admin/bookings/trip/' . $tripId . '?transferred=1');
     } catch (DomainException $error) {
@@ -2784,14 +3982,39 @@ $router->post('/admin/bookings/passenger/{id}/update', function ($request, $para
     $tripId = $stmt->fetchColumn();
 
     $name = trim((string) $request->input('passenger_name'));
-    $phone = trim((string) $request->input('phone'));
+    $phone = Sms::localMobile((string) $request->input('phone'));
 
     if ($name !== '') {
         $pdo->prepare('UPDATE trip_passengers SET passenger_name = :name, phone = :phone WHERE id = :id')
             ->execute(['name' => $name, 'phone' => $phone ?: null, 'id' => (int) $params['id']]);
     }
 
-    header('Location: /admin/bookings/trip/' . ($tripId ?: ''));
+    $redirect = (string) $request->input('redirect', '');
+    header('Location: ' . ($redirect !== '' ? $redirect : '/admin/bookings/trip/' . ($tripId ?: '')));
+    exit;
+});
+
+// Lets staff correct the pickup/drop-off points typed at booking time without
+// touching the seat, fare or payment — e.g. the passenger asked for a
+// different stop after the ticket was issued.
+$router->post('/admin/bookings/passenger/{id}/edit-pickup', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $pdo->prepare('UPDATE trip_passengers SET pickup_point = :pickup, dropoff_point = :dropoff WHERE id = :id')
+        ->execute([
+            'pickup' => trim((string) $request->input('pickup_point')) ?: null,
+            'dropoff' => trim((string) $request->input('dropoff_point')) ?: null,
+            'id' => (int) $params['id'],
+        ]);
+
+    $redirect = (string) $request->input('redirect', '');
+    header('Location: ' . ($redirect !== '' ? $redirect : '/admin/bookings/ticket/' . (int) $params['id']));
     exit;
 });
 
@@ -3522,7 +4745,8 @@ $settleSales = function ($request,$params) use ($requireAdmin) {
     } catch (DomainException $error) {
         $_SESSION['flash_error'] = $error->getMessage();
     }
-    header('Location: /admin/reports?tab=sales_collection&sale_date='.$day,true,303);
+    $redirect = (string)($request->body['redirect'] ?? '') ?: '/admin/reports?tab=sales_collection&sale_date='.$day;
+    header('Location: '.$redirect,true,303);
     exit;
 };
 $router->post('/admin/reports/sales/staff/{staffId}/collect',$settleSales);
@@ -4010,6 +5234,332 @@ $router->post('/admin/fleet/{id}/delete', function ($request, $params) use ($req
     exit;
 });
 
+// --- Online approvals: manual-Paybill online bookings waiting for a human
+// to confirm the money landed, then approve (SMS the ticket) or reject -----
+
+$router->get('/admin/online-approvals', function () use ($requireAdmin) {
+    $requireAdmin();
+
+    $pdo = Database::connection();
+    \App\Services\OnlineApprovalReminder::sweep($pdo);
+    $officeId = $_SESSION['admin_office_id'] ?? null;
+
+    $sql = "SELECT tp.*, t.origin AS trip_origin, t.destination AS trip_destination, t.travel_date, t.departure_time,
+                b.name AS bus_name, o.name AS office_name
+            FROM trip_passengers tp
+            JOIN trips t ON t.id = tp.trip_id
+            JOIN buses b ON b.id = t.bus_id
+            LEFT JOIN offices o ON o.id = t.office_id
+            WHERE tp.channel = 'online' AND tp.payment_status = 'pending'"
+        . ($officeId ? ' AND t.office_id = :office' : '')
+        . " ORDER BY tp.created_at ASC";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($officeId ? ['office' => $officeId] : []);
+
+    $groups = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $groups[$row['group_token']]['passengers'][] = $row;
+        $groups[$row['group_token']]['trip'] = $row;
+    }
+
+    return View::render('admin/online-approvals/index', [
+        'pageTitle' => 'Online Approvals — Ambasa Liner Admin',
+        'activeNav' => 'online-approvals',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'groups' => $groups,
+    ], 'admin');
+});
+
+$router->post('/admin/online-approvals/{token}/approve', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $token = $params['token'];
+    $pdo->beginTransaction();
+    $stmt = $pdo->prepare(
+        "SELECT tp.*, t.origin AS trip_origin, t.destination AS trip_destination, t.travel_date, t.departure_time,
+                b.name AS bus_name
+         FROM trip_passengers tp JOIN trips t ON t.id = tp.trip_id JOIN buses b ON b.id = t.bus_id
+         WHERE tp.group_token = :token AND tp.channel = 'online' AND tp.payment_status = 'pending' FOR UPDATE"
+    );
+    $stmt->execute(['token' => $token]);
+    $group = $stmt->fetchAll();
+
+    $redirect = $request->input('redirect') ?: '/admin/online-approvals';
+
+    if (!$group) {
+        $pdo->rollBack();
+        header('Location: ' . $redirect);
+        exit;
+    }
+
+    $pdo->prepare(
+        "UPDATE trip_passengers SET payment_status = 'paid', amount_paid = amount, approved_by = :by, approved_at = NOW()
+         WHERE group_token = :token AND channel = 'online' AND payment_status = 'pending'"
+    )->execute(['by' => $_SESSION['admin_id'], 'token' => $token]);
+    $pdo->commit();
+
+    // SMS each passenger their ticket, same as an instant M-Pesa confirmation —
+    // sent using the phone number they entered at booking.
+    foreach ($group as $p) {
+        $recipient = $p['phone'];
+        if (!$recipient) continue;
+        Sms::sendTemplate('ticket_booked', $recipient, [
+            'name' => $p['passenger_name'],
+            'seat' => $p['seat_label'],
+            'origin' => $p['pickup_point'] ?: $p['trip_origin'],
+            'destination' => $p['dropoff_point'] ?: $p['trip_destination'],
+            'pickup' => $p['pickup_point'] ?: $p['trip_origin'],
+            'travel_date' => date('d M Y', strtotime($p['travel_date'])),
+            'departure_time' => date('H:i', strtotime($p['departure_time'])),
+            'pnr' => $p['pnr'],
+            'booking_id' => $p['id'],
+            'cost' => money($p['amount']),
+            'receipt' => $p['receipt_number'],
+            'bus' => $p['bus_name'],
+        ]);
+    }
+
+    header('Location: ' . $redirect);
+    exit;
+});
+
+$router->post('/admin/online-approvals/{token}/reject', function ($request, $params) use ($requireAdmin) {
+    $requireAdmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    Database::connection()->prepare(
+        "UPDATE trip_passengers SET payment_status = 'failed'
+         WHERE group_token = :token AND channel = 'online' AND payment_status = 'pending'"
+    )->execute(['token' => $params['token']]);
+
+    header('Location: ' . ($request->input('redirect') ?: '/admin/online-approvals'));
+    exit;
+});
+
+// --- Manifest: assign bus(es) + driver + visibility to a route/date --------
+// A route can run with more than one bus on the same date (e.g. an extra
+// coach on a busy day) — each assignment here is its own trips row, with its
+// own driver (auto-picked from the bus, overridable) and its own visibility
+// (online-only / office-only / both, default both).
+
+$router->get('/admin/manifest', function ($request) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    $pdo = Database::connection();
+    $date = (string) $request->input('date', date('Y-m-d'));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) $date = date('Y-m-d');
+
+    $routes = $pdo->query(
+        "SELECT routes.*, offices.name AS office_name
+         FROM routes JOIN offices ON offices.id = routes.office_id
+         WHERE routes.is_active = 1
+         ORDER BY routes.origin ASC, routes.destination ASC"
+    )->fetchAll();
+
+    $buses = $pdo->query(
+        "SELECT buses.*, TRIM(CONCAT(s.first_name,' ',COALESCE(s.last_name,''))) AS driver_name
+         FROM buses LEFT JOIN staff_members s ON s.id = buses.driver_staff_id
+         ORDER BY buses.name ASC"
+    )->fetchAll();
+
+    $drivers = $pdo->query(
+        "SELECT * FROM staff_members WHERE profession = 'driver' AND status = 'active' ORDER BY first_name ASC"
+    )->fetchAll();
+
+    $stmt = $pdo->prepare(
+        "SELECT t.*, b.name AS bus_name, b.plate_number,
+                TRIM(CONCAT(s.first_name,' ',COALESCE(s.last_name,''))) AS driver_name
+         FROM trips t JOIN buses b ON b.id = t.bus_id
+         LEFT JOIN staff_members s ON s.id = t.driver_staff_id
+         WHERE t.travel_date = :date AND t.route_id IS NOT NULL AND t.status != 'cancelled'
+         ORDER BY t.route_id, t.departure_time"
+    );
+    $stmt->execute(['date' => $date]);
+    $assignments = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $assignments[(int) $row['route_id']][] = $row;
+    }
+
+    return View::render('admin/manifest/index', [
+        'pageTitle' => 'Manifest — Ambasa Liner Admin',
+        'activeNav' => 'manifest',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'date' => $date,
+        'routes' => $routes,
+        'buses' => $buses,
+        'drivers' => $drivers,
+        'assignments' => $assignments,
+    ], 'admin');
+});
+
+$router->post('/admin/manifest/assign', function ($request) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $routeId = (int) $request->input('route_id');
+    $busId = (int) $request->input('bus_id');
+    $date = (string) $request->input('date');
+    $visibility = (string) $request->input('visibility', 'both');
+    if (!in_array($visibility, ['both', 'online', 'office'], true)) $visibility = 'both';
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        header('Location: /admin/manifest');
+        exit;
+    }
+
+    $route = $pdo->prepare('SELECT * FROM routes WHERE id = :id AND is_active = 1');
+    $route->execute(['id' => $routeId]);
+    $route = $route->fetch();
+    $bus = $pdo->prepare('SELECT * FROM buses WHERE id = :id');
+    $bus->execute(['id' => $busId]);
+    $bus = $bus->fetch();
+    if (!$route || !$bus) {
+        $_SESSION['flash_error'] = 'Pick a valid route and bus.';
+        header('Location: /admin/manifest?date=' . urlencode($date));
+        exit;
+    }
+
+    // Same bus already assigned to this route on this date — don't duplicate it.
+    $dup = $pdo->prepare('SELECT 1 FROM trips WHERE route_id = :route AND bus_id = :bus AND travel_date = :date');
+    $dup->execute(['route' => $routeId, 'bus' => $busId, 'date' => $date]);
+    if ($dup->fetchColumn()) {
+        $_SESSION['flash_error'] = 'That bus is already assigned to this route on this date.';
+        header('Location: /admin/manifest?date=' . urlencode($date));
+        exit;
+    }
+
+    $driverId = $request->input('driver_staff_id');
+    $driverId = $driverId !== '' && $driverId !== null ? (int) $driverId : ($bus['driver_staff_id'] ?: null);
+
+    $pdo->prepare(
+        'INSERT INTO trips (bus_id, driver_staff_id, office_id, arrival_office_id, route_id, origin, destination,
+            travel_date, departure_time, price, status, visibility)
+         VALUES (:bus, :driver, :office, :arrival, :route, :origin, :destination, :date, :time, :price, "scheduled", :visibility)'
+    )->execute([
+        'bus' => $busId, 'driver' => $driverId, 'office' => $route['office_id'], 'arrival' => $route['arrival_office_id'],
+        'route' => $routeId, 'origin' => $route['origin'], 'destination' => $route['destination'],
+        'date' => $date, 'time' => $route['departure_time'], 'price' => $route['price'], 'visibility' => $visibility,
+    ]);
+
+    header('Location: /admin/manifest?date=' . urlencode($date));
+    exit;
+});
+
+$router->post('/admin/manifest/trip/{id}/visibility', function ($request, $params) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $visibility = (string) $request->input('visibility', 'both');
+    if (!in_array($visibility, ['both', 'online', 'office'], true)) $visibility = 'both';
+
+    $pdo = Database::connection();
+    $pdo->prepare('UPDATE trips SET visibility = :v WHERE id = :id')
+        ->execute(['v' => $visibility, 'id' => (int) $params['id']]);
+
+    header('Location: ' . ($request->input('return') ?: '/admin/manifest'));
+    exit;
+});
+
+// --- Route phone numbers: shown to an online customer after payment, as a
+// tap-to-call link for the office handling their route (superadmin only) ---
+
+$router->get('/admin/route-phones', function () use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    $pdo = Database::connection();
+    $routes = $pdo->query(
+        "SELECT routes.*, offices.name AS office_name
+         FROM routes JOIN offices ON offices.id = routes.office_id
+         WHERE routes.is_active = 1
+         ORDER BY routes.origin ASC, routes.destination ASC"
+    )->fetchAll();
+
+    $stmt = $pdo->query('SELECT * FROM route_phones ORDER BY id ASC');
+    $phones = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $phones[(int) $row['route_id']][] = $row;
+    }
+
+    return View::render('admin/route-phones/index', [
+        'pageTitle' => 'Frontdesk Phone Numbers — Ambasa Liner Admin',
+        'activeNav' => 'route-phones',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'routes' => $routes,
+        'phones' => $phones,
+        'paybill' => setting('online_paybill', ''),
+        'paybillAccount' => setting('online_paybill_account', ''),
+    ], 'admin');
+});
+
+$router->post('/admin/route-phones/payment-settings', function ($request) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    set_setting('online_paybill', trim((string) $request->input('paybill')));
+    set_setting('online_paybill_account', trim((string) $request->input('account')));
+
+    header('Location: /admin/route-phones');
+    exit;
+});
+
+$router->post('/admin/route-phones', function ($request) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $routeId = (int) $request->input('route_id');
+    $phone = trim((string) $request->input('phone'));
+    $label = trim((string) $request->input('label')) ?: null;
+
+    if ($routeId && $phone !== '') {
+        Database::connection()->prepare(
+            'INSERT INTO route_phones (route_id, phone, label) VALUES (:route, :phone, :label)'
+        )->execute(['route' => $routeId, 'phone' => $phone, 'label' => $label]);
+    }
+
+    header('Location: /admin/route-phones');
+    exit;
+});
+
+$router->post('/admin/route-phones/{id}/delete', function ($request, $params) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    Database::connection()->prepare('DELETE FROM route_phones WHERE id = :id')->execute(['id' => (int) $params['id']]);
+
+    header('Location: /admin/route-phones');
+    exit;
+});
+
 // --- Routes: recurring scheduled templates (superadmin only) ---------------
 // A route is "Bus A leaves <office> at <time> for <destination>, KES <price>"
 // every day. database/generate_trips.php (run daily, or the button below)
@@ -4442,258 +5992,145 @@ $router->get('/admin/users/export.xlsx', function ($request) use ($requireSupera
     exit;
 });
 
-$managementForm = static function (string $lockedType, array $old=[], array $errors=[]) {
-    return View::render('admin/users/management',compact('lockedType','old','errors')+[
-        'pageTitle'=>'Add '.ucfirst($lockedType), 'activeNav'=>'users-'.$lockedType,
-        'adminName'=>$_SESSION['admin_name'] ?? 'Admin',
-    ],'admin');
-};
-
-$router->get('/admin/users/create', function ($request) use ($requireSuperadmin, $allPermissions, $managementForm) {
-    $requireSuperadmin();
-    $lockedType=$request->input('type','');
-    if (in_array($lockedType,ManagementAccount::TYPES,true)) return $managementForm($lockedType);
-    if (!in_array($lockedType,['frontdesk','conductor'],true)) {
-        return View::render('admin/users/choose',['pageTitle'=>'Choose account type','activeNav'=>'users',
-            'adminName'=>$_SESSION['admin_name'] ?? 'Admin'],'admin');
+$router->get('/admin/preview', function ($request) use ($requireAdminTier) {
+    $requireAdminTier();
+    $role = $request->input('role', 'frontdesk');
+    if (!is_string($role) || !isset(DashboardPreview::roles($_SESSION)[$role])) {
+        http_response_code(403);
+        exit('This dashboard is unavailable to your account.');
     }
-    $pdo = Database::connection();
-    $offices = $pdo->query('SELECT * FROM offices ORDER BY name ASC')->fetchAll();
-    $buses = $pdo->query('SELECT id, name, plate_number FROM buses ORDER BY name ASC')->fetchAll();
-    return View::render('admin/users/create', [
-        'towns' => MainLocations::names($pdo),
-        'pageTitle' => 'Create staff login',
-        'activeNav' => 'users',
-        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
-        'allPermissions' => $allPermissions,
-        'offices' => $offices,
-        'buses' => $buses,
-        'lockedType' => $lockedType,
-        'errors' => [],
-        'old' => $lockedType ? ['account_type' => $lockedType] : [],
-    ], 'admin');
+    return DashboardPreview::render($role, DashboardPreview::accounts(Database::connection(), $_SESSION, $role));
 });
 
-$router->post('/admin/users', function ($request) use ($requireSuperadmin, $allPermissions, $managementForm) {
-    $requireSuperadmin();
+$accountTypes = ['frontdesk', 'conductor', ...ManagementAccount::TYPES];
+$accountForm = static function (string $type, array $old = [], array $errors = []) {
+    $data = compact('old', 'errors') + [
+        'pageTitle' => 'Add '.ucfirst($type), 'activeNav' => 'users-'.$type,
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+    ];
+    if (in_array($type, ['frontdesk', 'conductor'], true)) {
+        $db = Database::connection();
+        $data['offices'] = $db->query('SELECT * FROM offices ORDER BY name')->fetchAll();
+        $data['towns'] = MainLocations::names($db);
+        if ($type === 'conductor') {
+            $data['buses'] = $db->query('SELECT id, name, plate_number FROM buses ORDER BY name')->fetchAll();
+        }
+    }
+    return View::render('admin/users/create-'.$type, $data, 'admin');
+};
 
+$router->get('/admin/users/create', function ($request) use ($requireSuperadmin, $accountTypes) {
+    $requireSuperadmin();
+    $type = $request->input('type');
+    if (in_array($type, $accountTypes, true)) {
+        header('Location: /admin/users/create/'.$type);
+        exit;
+    }
+    return View::render('admin/users/choose', ['pageTitle'=>'Choose account type','activeNav'=>'users',
+        'adminName'=>$_SESSION['admin_name'] ?? 'Admin'], 'admin');
+});
+
+$router->get('/admin/users/create/{type}', function ($request, $params) use ($requireSuperadmin, $accountTypes, $accountForm) {
+    $requireSuperadmin();
+    $type = $params['type'];
+    if (!in_array($type, $accountTypes, true)) {
+        http_response_code(404);
+        exit('Unknown account type.');
+    }
+    $staffId = (int)$request->input('staff_id');
+    if (!$staffId || in_array($type, ManagementAccount::TYPES, true)) return $accountForm($type);
+
+    $query = Database::connection()->prepare('SELECT * FROM staff_members WHERE id=? AND admin_user_id IS NULL');
+    $query->execute([$staffId]);
+    $staff = $query->fetch();
+    if (!$staff) {
+        http_response_code(409);
+        exit('Staff record unavailable or already linked.');
+    }
+    return $accountForm($type, [
+        'staff_id'=>$staffId, 'office_id'=>$staff['office_id'], 'id_number'=>$staff['id_number'],
+        'phone'=>$staff['phone'], 'name'=>implode(' ', array_filter([$staff['first_name'],$staff['middle_name'],$staff['last_name']])),
+    ]);
+});
+
+$router->post('/admin/users/create/{type}', function ($request, $params) use ($requireSuperadmin, $accountTypes, $accountForm) {
+    $requireSuperadmin();
     if (empty($_SESSION['_csrf']) || !csrf_verify($request->body['_token'] ?? null)) {
         http_response_code(419);
         exit('Session expired, please go back and try again.');
     }
-
-    $accountType = $request->body['account_type'] ?? '';
-    if (in_array($accountType, ManagementAccount::TYPES, true)) {
-        try {
-            $sent = ManagementAccount::create(Database::connection(),$accountType,$request->body,[Sms::class,'send']);
-        } catch (DomainException $error) {
-            return $managementForm($accountType,$request->body,[$error->getMessage()]);
-        }
-        if ($sent) $_SESSION['flash_success']='Account created. The SMS provider accepted the sign-in message.';
-        else $_SESSION['flash_error']='Account created, but the SMS failed. Check the phone number and use Message login to retry.';
-        header('Location: /admin/users?type='.$accountType,true,303);
-        exit;
-    }
-    if (!in_array($accountType,['frontdesk','conductor'],true)) {
+    $type = $params['type'];
+    if (!in_array($type, $accountTypes, true)) {
         http_response_code(422);
         exit('Choose an account type.');
     }
 
-    $name = trim((string) $request->input('name'));
-    $email = trim((string) $request->input('email')) ?: null;
-    $phone = trim((string) $request->input('phone'));
-    $phoneSecondary = trim((string) $request->input('phone_secondary')) ?: null;
-    $idNumber = trim((string) $request->input('id_number')) ?: null;
-    $officeId = (int) $request->input('office_id', 0) ?: null;
-    $newOfficeName = trim((string) $request->input('new_office_name'));
-
-    $role = 'admin';
-    $permissions = [];
-    if ($request->input('can_mark_departed') === '1') {
-        $permissions[] = 'mark_departed';
-    }
-
-    $errors = [];
-    $town = MainLocations::selected(Database::connection(), $request->input('main_location'));
-    if ($newOfficeName !== '' && $town === '') {
-        $errors[] = 'Choose a saved main location for the new office.';
-    }
-    if ($name === '') {
-        $errors[] = 'Full name is required.';
-    }
-    if ($idNumber === null) {
-        $errors[] = 'ID number is required.';
-    }
-    if ($phone === '') {
-        $errors[] = 'A phone number is required — their temporary sign-in credential and reset code are both texted there.';
-    }
-
-    $pdo = Database::connection();
-
-    if (!$errors && $email !== null) {
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'That email address is not valid.';
+    $db = Database::connection();
+    $input = $request->body;
+    $documents = [];
+    try {
+        if (in_array($type, ManagementAccount::TYPES, true)) {
+            $documents = AccountDocuments::save($input, $_FILES);
+            $sent = ManagementAccount::create($db, $type, $documents + $input, [Sms::class,'send']);
         } else {
-            $exists = $pdo->prepare('SELECT id FROM admin_users WHERE email = :email');
-            $exists->execute(['email' => $email]);
-            if ($exists->fetch()) {
-                $errors[] = 'An admin with that email already exists.';
+            $name = trim($input['name'] ?? '');
+            $phone = Sms::normalizePhone($input['phone'] ?? '');
+            if ($name === '' || mb_strlen($name) > 100) throw new DomainException('Enter a full name up to 100 characters.');
+            if (!preg_match('/^254[17][0-9]{8}$/D', $phone)) throw new DomainException('Enter a valid Kenyan mobile number for the PIN.');
+            $office = (int)($input['office_id'] ?? 0) ?: null;
+            $newOffice = trim($input['new_office_name'] ?? '');
+            $town = MainLocations::selected($db, $input['main_location'] ?? '');
+            if ($newOffice !== '' && $town === '') throw new DomainException('Choose a saved main location for the new office.');
+
+            $documents = AccountDocuments::save($input, $_FILES);
+            $db->beginTransaction();
+            if ($newOffice !== '') {
+                $db->prepare('INSERT INTO offices (name,main_location) VALUES (?,?)')->execute([$newOffice,$town]);
+                $office = (int)$db->lastInsertId();
             }
+            $pin = (string)random_int(100000,999999);
+            $permissions = $type === 'frontdesk' && ($input['can_mark_departed'] ?? '') === '1' ? 'mark_departed' : '';
+            $db->prepare("INSERT INTO admin_users
+                (name,phone,id_number,id_document_path,passport_path,password_hash,pin_hash,
+                 must_change_password,role,account_type,office_id,permissions)
+                VALUES (?,?,?,?,?,?,?,1,'admin',?,?,?)")->execute([
+                    $name,$phone,$documents['id_number'],$documents['id_document_path'],$documents['passport_path'],
+                    password_hash(bin2hex(random_bytes(16)),PASSWORD_BCRYPT),password_hash($pin,PASSWORD_BCRYPT),
+                    $type,$office,$permissions,
+                ]);
+            $login = (int)$db->lastInsertId();
+            $staffId = (int)($input['staff_id'] ?? 0);
+            if ($staffId) {
+                $link = $db->prepare('UPDATE staff_members SET admin_user_id=? WHERE id=? AND admin_user_id IS NULL');
+                $link->execute([$login,$staffId]);
+                if (!$link->rowCount()) throw new DomainException('Staff record unavailable or already linked.');
+            } elseif ($type === 'conductor') {
+                $parts = preg_split('/\s+/', $name, 2);
+                if (mb_strlen($parts[0]) > 60 || mb_strlen($parts[1] ?? '') > 60) {
+                    throw new DomainException('Keep each part of the conductor’s name within 60 characters.');
+                }
+                $db->prepare("INSERT INTO staff_members
+                    (profession,first_name,last_name,phone,id_number,id_document_path,office_id,admin_user_id)
+                    VALUES ('employee',?,?,?,?,?,?,?)")->execute([
+                        $parts[0],$parts[1] ?? null,$phone,$documents['id_number'],$documents['id_document_path'],$office,$login,
+                    ]);
+                $staffId = (int)$db->lastInsertId();
+            }
+            if ($type === 'conductor' && !empty($input['bus_id'])) {
+                $db->prepare('UPDATE buses SET crew_staff_id=? WHERE id=?')->execute([$staffId,(int)$input['bus_id']]);
+            }
+            $db->commit();
+            $sent = Sms::send($phone, StaffLogin::pinMessage($name, $pin));
         }
+    } catch (DomainException|PDOException $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        AccountDocuments::discard($documents);
+        if ($error instanceof PDOException) throw $error;
+        return $accountForm($type, $input, [$error->getMessage()]);
     }
-
-    if ($errors) {
-        $offices = $pdo->query('SELECT * FROM offices ORDER BY name ASC')->fetchAll();
-        $buses = $pdo->query('SELECT id, name, plate_number FROM buses ORDER BY name ASC')->fetchAll();
-
-        return View::render('admin/users/create', [
-            'towns' => MainLocations::names($pdo),
-            'pageTitle' => 'Create staff login',
-            'activeNav' => 'users',
-            'adminName' => $_SESSION['admin_name'] ?? 'Admin',
-            'allPermissions' => $allPermissions,
-            'offices' => $offices,
-            'buses' => $buses,
-            'lockedType' => $accountType,
-            'errors' => $errors,
-            'old' => [
-                'name' => $name, 'email' => $email, 'phone' => $phone, 'phone_secondary' => $phoneSecondary,
-                'id_number' => $idNumber, 'account_type' => $accountType, 'office_id' => $officeId,
-                'new_office_name' => $newOfficeName, 'main_location' => $town,
-                'bus_id' => (int) $request->input('bus_id', 0),
-            ],
-        ], 'admin');
-    }
-
-    if ($newOfficeName !== '') {
-        $pdo->prepare('INSERT INTO offices (name,main_location) VALUES (?,?)')->execute([$newOfficeName,$town]);
-        $officeId = (int) $pdo->lastInsertId();
-    }
-
-    $idDocument = id_picture_upload($_FILES['id_document'] ?? null, 'id');
-    $passport = id_picture_upload($_FILES['passport'] ?? null, 'passport');
-
-    $temp = (string)random_int(100000,999999);
-    $pinHash = password_hash($temp,PASSWORD_BCRYPT);
-
-    $stmt = $pdo->prepare(
-        'INSERT INTO admin_users
-            (name, email, phone, phone_secondary, id_number, id_document_path, passport_path,
-             password_hash, pin_hash, must_change_password, role, account_type, office_id, permissions)
-         VALUES
-            (:name, :email, :phone, :phone2, :id_number, :id_doc, :passport,
-             :hash, :pin_hash, 1, :role, :account_type, :office_id, :permissions)'
-    );
-    $stmt->execute([
-        'name' => $name,
-        'email' => $email,
-        'phone' => $phone,
-        'phone2' => $phoneSecondary,
-        'id_number' => $idNumber,
-        'id_doc' => $idDocument,
-        'passport' => $passport,
-        'hash' => password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT),
-        'pin_hash' => $pinHash,
-        'role' => $role,
-        'account_type' => $accountType,
-        'office_id' => $officeId,
-        'permissions' => implode(',', $permissions),
-    ]);
-
-    // A Conductor needs a staff_members row behind the scenes, since bus
-    // crew assignment (buses.crew_staff_id) is keyed to staff records, not
-    // admin logins — this keeps creation a single form, same as Frontdesk.
-    if ($accountType === 'conductor') {
-        $newAdminId = (int) $pdo->lastInsertId();
-        $nameParts = preg_split('/\s+/', trim($name), 2);
-        $pdo->prepare(
-            'INSERT INTO staff_members (profession, first_name, last_name, phone, phone_secondary, id_number, id_document_path, email, office_id, admin_user_id)
-             VALUES ("employee", :first_name, :last_name, :phone, :phone2, :id_number, :id_doc, :email, :office_id, :admin_user_id)'
-        )->execute([
-            'first_name' => $nameParts[0] ?? $name,
-            'last_name' => $nameParts[1] ?? null,
-            'phone' => $phone,
-            'phone2' => $phoneSecondary,
-            'id_number' => $idNumber,
-            'id_doc' => $idDocument,
-            'email' => $email,
-            'office_id' => $officeId,
-            'admin_user_id' => $newAdminId,
-        ]);
-        $newStaffId = (int) $pdo->lastInsertId();
-
-        $busId = (int) $request->input('bus_id', 0) ?: null;
-        if ($busId) {
-            $pdo->prepare('UPDATE buses SET crew_staff_id = :staff_id WHERE id = :bus_id')
-                ->execute(['staff_id' => $newStaffId, 'bus_id' => $busId]);
-        }
-    }
-
-    $sent=Sms::send($phone, 'Ambasa Liner '.ucfirst($accountType)." temporary PIN $temp. Sign in at https://ambasaliners.com/staff/login and verify your phone.");
-    if (!$sent) $_SESSION['flash_error']='Account created, but the SMS failed. Check the phone and resend credentials.';
-    header('Location: /admin/users?type='.$accountType,true,303);
-    exit;
-});
-
-// Turns an existing staff_members HR record (Office Staff or Conductor —
-// already has name, ID, phone, office on file) into a real login account,
-// instead of re-typing everything into the separate "Add Admin" form.
-$router->post('/admin/staff/{id}/convert', function ($request, $params) use ($requireSuperadmin) {
-    $requireSuperadmin();
-
-    if (!csrf_verify($request->input('_token'))) {
-        http_response_code(419);
-        exit('Session expired, please go back and try again.');
-    }
-
-    $pdo = Database::connection();
-    $stmt = $pdo->prepare('SELECT * FROM staff_members WHERE id = :id');
-    $stmt->execute(['id' => (int) $params['id']]);
-    $staff = $stmt->fetch();
-
-    if (!$staff) {
-        header('Location: /admin/staff');
-        exit;
-    }
-
-    if (!empty($staff['admin_user_id'])) {
-        header('Location: /admin/staff/' . (int) $staff['id'] . '/edit?error=already_converted');
-        exit;
-    }
-
-    $accountType = $request->input('account_type') === 'conductor' ? 'conductor' : 'frontdesk';
-    $name = trim($staff['first_name'] . ' ' . ($staff['middle_name'] ? $staff['middle_name'] . ' ' : '') . $staff['last_name']);
-    $temp = (string) random_int(100000, 999999);
-
-    $pdo->prepare(
-        'INSERT INTO admin_users
-            (name, phone, phone_secondary, id_number, id_document_path, password_hash, pin_hash,
-             must_change_password, role, account_type, office_id, permissions)
-         VALUES
-            (:name, :phone, :phone2, :id_number, :id_doc, :hash, :pin_hash, 1, "admin", :account_type, :office_id, "")'
-    )->execute([
-        'name' => $name,
-        'phone' => $staff['phone'],
-        'phone2' => $staff['phone_secondary'],
-        'id_number' => $staff['id_number'],
-        'id_doc' => $staff['id_document_path'],
-        'hash' => password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT),
-        'pin_hash' => password_hash($temp, PASSWORD_BCRYPT),
-        'account_type' => $accountType,
-        'office_id' => $staff['office_id'],
-    ]);
-    $newAdminId = (int) $pdo->lastInsertId();
-
-    $pdo->prepare('UPDATE staff_members SET admin_user_id = :admin_id WHERE id = :id')
-        ->execute(['admin_id' => $newAdminId, 'id' => $staff['id']]);
-
-    $label = $accountType === 'conductor' ? 'Conductor' : 'Frontdesk';
-    Sms::send(
-        $staff['phone'],
-        "Welcome to Ambasa Liner, {$name}. Your temporary {$label} PIN is {$temp}. Sign in at ambasaliners.com/staff/login — you'll be asked to verify and set your own PIN."
-    );
-
-    header('Location: /admin/staff/' . (int) $staff['id'] . '/edit?converted=1');
+    if ($sent) $_SESSION['flash_success']='Account created. The SMS provider accepted the sign-in message.';
+    else $_SESSION['flash_error']='Account created, but the SMS failed. Check the phone number and use Message login to retry.';
+    header('Location: /admin/users?type='.$type,true,303);
     exit;
 });
 
@@ -4768,7 +6205,7 @@ $router->post('/admin/users/{id}/message-credentials', function ($request, $para
     $type = $admin['role']==='superadmin' ? 'superadmin' : ($admin['account_type'] ?? ($admin['pin_hash']?'frontdesk':'admin'));
     $pin = in_array($type,['frontdesk','conductor'],true);
     $temp = $pin ? (string)random_int(100000,999999) : bin2hex(random_bytes(9));
-    $message = $pin ? "Ambasa Liner temporary PIN $temp. Sign in at https://ambasaliners.com/staff/login" : ManagementAccount::message($type,$temp);
+    $message = $pin ? StaffLogin::pinMessage($admin['name'], $temp) : ManagementAccount::message($type,$temp);
     if (Sms::send($admin['phone'],$message)) {
         $field=$pin?'pin_hash':'password_hash';
         $pdo->prepare("UPDATE admin_users SET $field=?,must_change_password=1,otp_hash=NULL,otp_expires_at=NULL WHERE id=?")
@@ -4781,22 +6218,31 @@ $router->post('/admin/users/{id}/message-credentials', function ($request, $para
     exit;
 });
 
-// Lets a superadmin see exactly what another account's dashboard looks like
-// (read-only in spirit — nothing here grants new rights beyond what the
-// previewed account already has) without logging out of their own session.
-$router->get('/admin/users/{id}/preview', function ($request, $params) use ($requireSuperadmin) {
-    $requireSuperadmin();
-
-    $pdo = Database::connection();
-    $stmt = $pdo->prepare('SELECT * FROM admin_users WHERE id = :id');
-    $stmt->execute(['id' => (int) $params['id']]);
-    $admin = $stmt->fetch();
-
-    if (!$admin || $admin['role'] === 'superadmin') {
-        header('Location: /admin/users');
-        exit;
+// Switch only after an explicit account choice. Never accept a role or office from the form.
+$openAccount = function ($request, $params) use ($requireAdminTier, $requireSuperadmin) {
+    if (isset($params['id'])) $requireSuperadmin();
+    else $requireAdminTier();
+    if (empty($_SESSION['_csrf']) || !csrf_verify($request->body['_token'] ?? null)) {
+        http_response_code(419);
+        exit('Session expired.');
     }
-
+    $type = $params['role'] ?? null;
+    $target = (int)($params['id'] ?? $request->body['operator'] ?? 0);
+    $admin = DashboardPreview::accounts(Database::connection(), $_SESSION, $type, $target)[0] ?? null;
+    if (!$admin) {
+        http_response_code(403);
+        exit('This account is unavailable for live preview.');
+    }
+    $destination = null;
+    if ($type === 'frontdesk') {
+        $destination = DashboardPreview::destination($request->body['destination'] ?? '/admin/dashboard');
+        if (!$destination) {
+            http_response_code(400);
+            exit('Invalid frontdesk destination.');
+        }
+    }
+    session_regenerate_id(true);
+    $_SESSION['_csrf'] = bin2hex(random_bytes(32));
     if (empty($_SESSION['preview_original'])) {
         $_SESSION['preview_original'] = [
             'admin_id' => $_SESSION['admin_id'], 'admin_name' => $_SESSION['admin_name'],
@@ -4810,15 +6256,33 @@ $router->get('/admin/users/{id}/preview', function ($request, $params) use ($req
     $_SESSION['admin_role'] = $admin['role'];
     $_SESSION['admin_office_id'] = $admin['office_id'] ?? null;
     $_SESSION['admin_permissions'] = array_filter(explode(',', (string) $admin['permissions']));
+    $_SESSION['admin_report_permissions'] = (string) ($admin['report_permissions'] ?? '');
     $_SESSION['admin_account_type'] = $admin['account_type'] ?? 'frontdesk';
 
-    header('Location: ' . ($_SESSION['admin_account_type'] === 'conductor' ? '/admin/conductor' : '/admin/dashboard'));
+    DashboardPreview::audit('open');
+    $destination ??= $_SESSION['admin_account_type'] === 'conductor' ? '/admin/conductor' : '/admin/dashboard';
+    header('Location: ' . $destination, true, 303);
     exit;
-});
+};
+$router->post('/admin/users/{id}/preview', $openAccount);
+$router->post('/admin/preview/{role}', $openAccount);
 
 $router->get('/admin/preview/exit', function () {
     if (!empty($_SESSION['preview_original'])) {
         $orig = $_SESSION['preview_original'];
+        DashboardPreview::audit('exit');
+        $check = Database::connection()->prepare("SELECT 1 FROM admin_users
+            WHERE id=? AND role=? AND status='active' AND must_change_password=0
+              AND account_type <=> ? AND office_id <=> ?");
+        $check->execute([$orig['admin_id'], $orig['admin_role'], $orig['admin_account_type'], $orig['admin_office_id']]);
+        if (!$check->fetchColumn()) {
+            $_SESSION = [];
+            session_destroy();
+            header('Location: /admin');
+            exit;
+        }
+        session_regenerate_id(true);
+        $_SESSION['_csrf'] = bin2hex(random_bytes(32));
         $_SESSION['admin_id'] = $orig['admin_id'];
         $_SESSION['admin_name'] = $orig['admin_name'];
         $_SESSION['admin_role'] = $orig['admin_role'];
@@ -4828,7 +6292,7 @@ $router->get('/admin/preview/exit', function () {
         unset($_SESSION['preview_original']);
     }
 
-    header('Location: /admin/users');
+    header('Location: /admin/dashboard');
     exit;
 });
 
@@ -4904,6 +6368,12 @@ $router->post('/admin/users/{id}/edit', function ($request, $params) use ($requi
     if ($request->input('can_mark_departed') === '1') {
         $permissions[] = 'mark_departed';
     }
+    $reportPermissions = '';
+    if ($isFrontdesk && $request->input('report_access') === 'selected') {
+        $validSlugs = array_keys(\App\Services\FrontdeskReport::TILES);
+        $selected = array_intersect((array) $request->input('report_permissions', []), $validSlugs);
+        $reportPermissions = implode(',', $selected);
+    }
 
     $errors = [];
     if (!$isFrontdesk) {
@@ -4969,12 +6439,14 @@ $router->post('/admin/users/{id}/edit', function ($request, $params) use ($requi
         $pdo->prepare(
             'UPDATE admin_users SET name = :name, email = :email, phone = :phone, phone_secondary = :phone2,
                 id_number = :id_number, id_document_path = :id_doc, passport_path = :passport,
-                office_id = :office_id, photo_path = :photo, permissions = :permissions, account_type = :account_type WHERE id = :id'
+                office_id = :office_id, photo_path = :photo, permissions = :permissions,
+                report_permissions = :report_permissions, account_type = :account_type WHERE id = :id'
         )->execute([
             'name' => $name, 'email' => $email, 'phone' => $phone !== '' ? $phone : null, 'phone2' => $phoneSecondary,
             'id_number' => $idNumber, 'id_doc' => $idDocument, 'passport' => $passport,
             'office_id' => $officeId, 'photo' => $photo,
-            'permissions' => implode(',', $permissions), 'account_type' => $accountType, 'id' => $id,
+            'permissions' => implode(',', $permissions), 'report_permissions' => $reportPermissions,
+            'account_type' => $accountType, 'id' => $id,
         ]);
     }
 
@@ -4982,18 +6454,43 @@ $router->post('/admin/users/{id}/edit', function ($request, $params) use ($requi
     // "resend" always generates a fresh temporary credential, texts it, and
     // forces that person through the OTP + reset flow again on next login.
     if (!$isFrontdesk && $admin['pin_hash']) {
-        $pdo->prepare('UPDATE admin_users SET pin_hash=NULL WHERE id=?')->execute([$id]);
+        $pdo->prepare('UPDATE admin_users SET pin_hash=NULL,staff_verified_at=NULL WHERE id=?')->execute([$id]);
     }
     if ($resendCredential || ($isFrontdesk !== !empty($admin['pin_hash']))) {
         $temp = $isFrontdesk ? (string)random_int(100000,999999) : bin2hex(random_bytes(9));
         $field = $isFrontdesk ? 'pin_hash' : 'password_hash';
         $pdo->prepare("UPDATE admin_users SET $field=?,must_change_password=1,otp_hash=NULL WHERE id=?")
             ->execute([password_hash($temp,PASSWORD_BCRYPT),$id]);
-        $message = $isFrontdesk ? "Ambasa Liner temporary PIN $temp. Sign in at https://ambasaliners.com/staff/login" : ManagementAccount::message($accountType,$temp);
+        $message = $isFrontdesk ? StaffLogin::pinMessage($name, $temp) : ManagementAccount::message($accountType,$temp);
         if (!Sms::send($phone,$message)) $_SESSION['flash_error']='Account updated but the SMS failed. Use Message login to retry.';
     }
 
     header('Location: /admin/users');
+    exit;
+});
+
+$router->post('/admin/users/{id}/reset-username', function ($request, $params) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    if (!csrf_verify($request->input('_token'))) {
+        http_response_code(419);
+        exit('Session expired, please go back and try again.');
+    }
+
+    $pdo = Database::connection();
+    $id = (int) $params['id'];
+    $stmt = $pdo->prepare("SELECT id, name FROM admin_users WHERE id = ? AND role != 'superadmin'");
+    $stmt->execute([$id]);
+    $admin = $stmt->fetch();
+    if (!$admin) {
+        http_response_code(404);
+        exit('Account not found.');
+    }
+
+    $username = StaffLogin::generateUsername($pdo, $admin['name'], $id);
+    $pdo->prepare('UPDATE admin_users SET username = ? WHERE id = ?')->execute([$username, $id]);
+
+    header('Location: /admin/users/' . $id . '/edit?new_username=' . urlencode($username));
     exit;
 });
 
@@ -5664,6 +7161,39 @@ $router->post('/admin/pickup-points/{id}/delete', function ($request, $params) u
 
     header('Location: /admin/pickup-points');
     exit;
+});
+
+$router->get('/admin/activity-logs', function ($request) use ($requireSuperadmin) {
+    $requireSuperadmin();
+
+    $pdo = Database::connection();
+    // Default to the last 7 days, not just today — otherwise the list looks
+    // "empty" or "superadmin-only" every time the day rolls over, even though
+    // other staff's activity is still there once you widen the date range.
+    $from = (string) $request->input('from', date('Y-m-d', strtotime('-6 days')));
+    $to = (string) $request->input('to', date('Y-m-d'));
+    foreach ([$from, $to] as $date) {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || date('Y-m-d', strtotime($date)) !== $date) {
+            http_response_code(422);
+            exit('Choose a valid date range.');
+        }
+    }
+    $adminId = (int) $request->input('admin_id', 0);
+    $query = trim((string) $request->input('q', ''));
+    $page = max(1, (int) $request->input('page', 1));
+
+    $logs = \App\Services\ActivityLog::search($pdo, $from, $to, $adminId, $query, $page);
+    $hasMore = count($logs) > 50;
+    $logs = array_slice($logs, 0, 50);
+
+    return View::render('admin/activity-logs', [
+        'pageTitle' => 'Activity Logs — Ambasa Liner Admin',
+        'activeNav' => 'activity-logs',
+        'adminName' => $_SESSION['admin_name'] ?? 'Admin',
+        'logs' => $logs,
+        'staffList' => \App\Services\ActivityLog::staffList($pdo),
+        'from' => $from, 'to' => $to, 'adminId' => $adminId, 'query' => $query, 'page' => $page, 'hasMore' => $hasMore,
+    ], 'admin');
 });
 
 $router->get('/admin/settings', function () use ($requireSuperadmin) {

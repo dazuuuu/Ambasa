@@ -31,10 +31,11 @@
               <td style="white-space:normal;min-width:175px">
                 <?php if ($x['approval_status']!=='pending'): ?>
                   <?= e($ledger['reviewers'][$x['reviewed_by']] ?? '') ?> <?= e($x['reviewed_at'] ?? '') ?><br><?= e($x['review_note'] ?? '') ?>
-                <?php elseif ($tab==='sales_collection'): ?>
+                <?php elseif ($tab==='sales_collection' || $tab==='expenses'): ?>
                   <form method="post" action="/admin/expenses/<?= (int)$x['id'] ?>/review" class="report-filter-card">
                     <?= csrf_field() ?>
-                    <input type="hidden" name="sale_date" value="<?= e($toDate) ?>">
+                    <input type="hidden" name="sale_date" value="<?= e($x['expense_date']) ?>">
+                    <input type="hidden" name="redirect" value="<?= e($_SERVER['REQUEST_URI'] ?? '') ?>">
                     <input name="note" aria-label="Review note" placeholder="Reason if rejecting" maxlength="255" style="width:100%;margin-bottom:4px">
                     <button name="decision" value="approved" style="background:#166534;color:white">Approve</button>
                     <button name="decision" value="rejected" style="background:#b91c1c;color:white">Reject</button>

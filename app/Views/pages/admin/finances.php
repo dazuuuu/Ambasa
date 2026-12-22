@@ -53,7 +53,7 @@ $period = date('j M Y',strtotime($from)).($from===$to?'':' – '.date('j M Y',st
     <a href="/admin/finances?from=<?= substr($today,0,8).'01'.e($filter) ?>">This month</a>
   </form>
   <div class="metrics">
-    <?php foreach (['gross'=>'Total received','approved'=>'Approved expenses','net'=>'Net collections','pending'=>'Pending expenses','handover'=>'Staff handovers'] as $key=>$label): ?>
+    <?php foreach (['gross'=>'Total received','approved'=>'Approved expenses','net'=>'Net collections','pending'=>'Pending expenses','handover'=>'Staff handovers','mpesa_paybill'=>'M-Pesa Paybill','mpesa_agent'=>'M-Pesa Agent'] as $key=>$label): ?>
       <div><small><?= $label ?></small><strong class="<?= in_array($key,['approved','pending']) || $totals[$key]<0?'expense':($key==='net'?'positive':'') ?>"><?= $kes($totals[$key]) ?></strong></div>
     <?php endforeach; ?>
   </div>

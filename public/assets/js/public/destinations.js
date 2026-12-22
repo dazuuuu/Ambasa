@@ -5,7 +5,7 @@
   var noResults = document.getElementById('noResults');
   if (!grid) return;
 
-  var cards = Array.prototype.slice.call(grid.querySelectorAll('.route-card'));
+  var cards = Array.prototype.slice.call(grid.querySelectorAll('.route-row'));
 
   function applyFilters() {
     var query = (searchInput.value || '').trim().toLowerCase();

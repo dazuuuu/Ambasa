@@ -21,6 +21,12 @@ putenv('TAIFA_API_KEY=testkey');
 putenv('TAIFA_SENDER_NAME=Test');
 unset($_ENV['TAIFA_API_KEY'],$_ENV['TAIFA_SENDER_NAME']);
 try {
+    foreach (['712345678','712 345 678','0712345678'] as $number) {
+        if (Sms::localMobile($number) !== '0712345678') throw new RuntimeException('Local mobile prefix mismatch');
+    }
+    foreach (['','7','0112345678','254712345678','+254712345678'] as $number) {
+        if (Sms::localMobile($number) !== $number) throw new RuntimeException('Unexpected mobile prefix');
+    }
     foreach ([
         ['[{"status_code":"1000"}]',200,0,true],
         ['{"status_code":1000}',200,0,true],

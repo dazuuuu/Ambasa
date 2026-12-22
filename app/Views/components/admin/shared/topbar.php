@@ -33,6 +33,9 @@ $hasPhoto = $photo->fetchColumn();
     <button type="button" class="admin-icon-btn" id="adminThemeToggle" aria-label="Switch layout: light, dark, or colored" title="Switch layout: light / dark / colored">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
     </button>
+    <a href="/admin/layout-preference?set=classic&amp;back=<?= urlencode($_SERVER['REQUEST_URI'] ?? '/admin/dashboard') ?>" class="admin-btn" style="width:auto; padding:7px 14px; font-size:0.78rem;" title="Switch to the old top-nav layout">
+      Old layout
+    </a>
     <a class="profile-link" href="/admin/profile" title="My profile" aria-label="My profile">
       <?php if ($hasPhoto): ?><img src="/admin/profile/photo" alt="">
       <?php else: ?><?= e(mb_strtoupper(mb_substr($_SESSION['admin_name'] ?? 'A',0,1))) ?><?php endif; ?>

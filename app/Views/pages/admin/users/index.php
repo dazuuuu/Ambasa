@@ -6,7 +6,7 @@
  */
 $tierMeta = [
     'frontdesk' => ['label' => 'Frontdesk', 'desc' => 'Office desk — bookings &amp; parcels. Signs in with a PIN texted to their phone.', 'color' => 'var(--admin-blue)'],
-    'conductor' => ['label' => 'Conductors', 'desc' => "Sees only today's assigned trip manifest. Signs in with a PIN texted to their phone.", 'color' => 'var(--admin-purple, #8b5cf6)'],
+    'conductor' => ['label' => 'Conductors', 'desc' => "Personal sales, parcels and assigned trips. Signs in with a PIN texted to their phone.", 'color' => 'var(--admin-purple, #8b5cf6)'],
     'manager' => ['label' => 'Managers', 'desc' => 'Bookings, parcels, reports and customer service. Cannot create users or close trips.', 'color' => 'var(--admin-orange)'],
     'admin' => ['label' => 'Admins', 'desc' => 'Daily operations and trip management. Cannot create users.', 'color' => 'var(--admin-green)'],
     'superadmin' => ['label' => 'Superadmin', 'desc' => 'Full system control, own sign-in page.', 'color' => 'var(--admin-pink)'],
@@ -23,8 +23,9 @@ $tierMeta = [
     <?php if ($type): ?>
       <a href="/admin/users" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">&larr; All tiers</a>
     <?php endif; ?>
+    <a class="admin-logout" style="width:auto;padding:10px 16px;text-decoration:none" href="/admin/preview<?= $type && $type !== 'superadmin' ? '?role='.e($type) : '' ?>">Dashboard previews</a>
     <a href="/admin/users/export.xlsx<?= $type ? '?type=' . $type : '' ?>" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">Download Report</a>
-    <a href="/admin/users/create<?= $type ? '?type=' . $type : '' ?>" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add <?= $type ? e(ucfirst($type)) : 'account' ?></a>
+    <a href="/admin/users/create<?= $type ? '/' . $type : '' ?>" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add <?= $type ? e(ucfirst($type)) : 'account' ?></a>
   </div>
 </div>
 
@@ -86,7 +87,12 @@ foreach ($tiersToShow as $key => $admins):
               <a href="/admin/users/<?= (int) $admin['id'] ?>/edit">Edit</a>
               &middot;
               <?php if ($admin['role'] !== 'superadmin' && (int) $admin['id'] !== (int) $currentAdminId): ?>
-                <a href="/admin/users/<?= (int) $admin['id'] ?>/preview">Preview Dashboard</a>
+                <?php if ($admin['status']==='active'): ?>
+                <form method="post" action="/admin/users/<?= (int)$admin['id'] ?>/preview" style="display:inline">
+                  <?= csrf_field() ?>
+                  <button style="background:none;border:none;color:inherit;text-decoration:underline;cursor:pointer;font:inherit">Open live account</button>
+                </form>
+                <?php endif; ?>
                 &middot;
               <?php endif; ?>
               <form method="post" action="/admin/users/<?= (int) $admin['id'] ?>/message-credentials" style="display:inline;" onsubmit="return confirm('Text a brand new temporary login credential to this account\'s phone? Their current PIN/password will stop working.');">
@@ -94,6 +100,8 @@ foreach ($tiersToShow as $key => $admins):
                 <input type="hidden" name="type" value="<?= e($type ?? '') ?>">
                 <button type="submit" style="background:none; border:none; padding:0; color:inherit; text-decoration:underline; cursor:pointer; font-size:inherit;">Message login</button>
               </form>
+              &middot;
+              <button type="button" class="js-copy-login" data-url="https://ambasaliners.com/staff/login" style="background:none; border:none; padding:0; color:inherit; text-decoration:underline; cursor:pointer; font-size:inherit;">Copy login link</button>
               <?php if ($admin['role'] !== 'superadmin' && (int) $admin['id'] !== (int) $currentAdminId): ?>
                 &middot;
                 <form method="post" action="/admin/users/<?= (int) $admin['id'] ?>/suspend" style="display:inline;">
@@ -115,3 +123,17 @@ foreach ($tiersToShow as $key => $admins):
     <?php endif; ?>
   </div>
 <?php endforeach; ?>
+<script>
+document.querySelectorAll('.js-copy-login').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(btn.dataset.url);
+      const original = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = original; }, 1500);
+    } catch {
+      prompt('Copy this login link:', btn.dataset.url);
+    }
+  });
+});
+</script>

@@ -55,7 +55,16 @@ $expireStalePending = function (int $tripId): void {
     $pdo->prepare(
         "UPDATE trip_passengers SET payment_status = 'failed'
          WHERE trip_id = :trip AND payment_status = 'pending' AND channel = 'online'
-           AND created_at < NOW() - INTERVAL 15 MINUTE"
+           AND payment_method != 'manual' AND created_at < NOW() - INTERVAL 15 MINUTE"
+    )->execute(['trip' => $tripId]);
+
+    // A manual-Paybill online booking waits on a human to approve it, so it
+    // gets a much longer hold than the instant-M-Pesa 15 minutes — released
+    // only if nobody approves or rejects it within 6 hours.
+    $pdo->prepare(
+        "UPDATE trip_passengers SET payment_status = 'failed'
+         WHERE trip_id = :trip AND payment_status = 'pending' AND channel = 'online'
+           AND payment_method = 'manual' AND created_at < NOW() - INTERVAL 6 HOUR"
     )->execute(['trip' => $tripId]);
 
     // Office-reserved seats not paid for by 3pm on travel day (buses depart
@@ -100,63 +109,49 @@ $findTrip = function (int $id) {
     return $stmt->fetch() ?: null;
 };
 
-$router->get('/book', function () use ($fetchPublicSegments) {
-    $segments = $fetchPublicSegments();
-    $fromOptions = [];
-    $toOptions = [];
-    foreach ($segments as $segment) {
-        $fromOptions[$segment['from']] = $segment['from'];
-        $toOptions[$segment['to']] = $segment['to'];
+// A single combined "Booking information" page — travel date, pickup, drop
+// off and a schedule table (bus type / schedule / available seats) — the
+// same shape staff see on their own New Booking screen, instead of a
+// separate search step and a photo-card results step.
+$bookingSchedule = function ($request) {
+    $pdo = Database::connection();
+    $date = trim((string) $request->input('date', date('Y-m-d')));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || $date < date('Y-m-d')) {
+        $date = date('Y-m-d');
     }
+    $query = [
+        'pickup' => (string) $request->input('pickup', $request->input('from', '')),
+        'dropoff' => (string) $request->input('dropoff', $request->input('to', '')),
+    ];
+    return [$date, \App\Services\FrontdeskBooking::schedule($pdo, $date, 0, $query, null, 'online')];
+};
+
+$router->get('/book', function ($request) use ($bookingSchedule) {
+    [$date, $schedule] = $bookingSchedule($request);
 
     return View::render('public/booking/search', [
         'pageTitle' => 'Book a Seat — Ambasa Liner',
         'activePage' => 'book',
         'bookingEnabled' => online_booking_enabled(),
-        'fromOptions' => array_values($fromOptions),
-        'toOptions' => array_values($toOptions),
-        'segments' => $segments,
+        'date' => $date,
+        'schedule' => $schedule,
     ]);
 });
 
-$router->get('/book/results', function ($request) use ($fetchPublicSegments) {
+$router->get('/book/results', function ($request) use ($bookingSchedule) {
     if (!online_booking_enabled()) {
         header('Location: /book');
         exit;
     }
 
-    $from = trim((string) $request->input('from'));
-    $to = trim((string) $request->input('to'));
-    $date = trim((string) $request->input('date', date('Y-m-d')));
+    [$date, $schedule] = $bookingSchedule($request);
 
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
-        $date = date('Y-m-d');
-    }
-
-    $trips = [];
-    $pdo = Database::connection();
-    $run = $pdo->prepare("SELECT t.id FROM trips t JOIN routes r ON r.id=t.route_id JOIN buses b ON b.id=t.bus_id
-        WHERE t.route_id=? AND t.travel_date=? AND t.status='scheduled' AND t.price>0
-          AND t.office_id=r.office_id AND t.arrival_office_id=r.arrival_office_id
-        ORDER BY t.departure_time,t.id LIMIT 1");
-    foreach ($fetchPublicSegments() as $segment) {
-        if ($segment['from'] !== $from || $segment['to'] !== $to) continue;
-        $run->execute([$segment['route_id'],$date]);
-        if ($id = $run->fetchColumn()) {
-            $query = http_build_query(['pickup_key'=>$segment['pickup'],'fare_destination'=>$segment['drop']]);
-            header("Location: /book/$id/seats?$query");
-            exit;
-        }
-    }
-
-    return View::render('public/booking/results', [
-        'pageTitle' => "{$from} to {$to} — Ambasa Liner",
+    return View::render('public/booking/search', [
+        'pageTitle' => 'Book a Seat — Ambasa Liner',
         'activePage' => 'book',
-        'from' => $from,
-        'to' => $to,
+        'bookingEnabled' => true,
         'date' => $date,
-        'trips' => $trips,
-        'stopOffice' => null,
+        'schedule' => $schedule,
     ]);
 });
 
@@ -325,46 +320,6 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
         $errors[] = 'Enter a valid phone number for the first passenger (e.g. 07XXXXXXXX), used for payment.';
     }
 
-    // No duplicate passenger within this same booking (same full name, or same phone).
-    if (!$errors) {
-        $seenNames = [];
-        $seenPhones = [];
-        foreach ($seats as $i => $seat) {
-            $nameKey = mb_strtolower($fullNames[$i]);
-            $phoneKey = trim((string) ($phones[$i] ?? $contactPhone)) ?: $contactPhone;
-            if (isset($seenNames[$nameKey])) {
-                $errors[] = 'The same passenger name appears more than once — each seat needs a different passenger.';
-                break;
-            }
-            if ($phoneKey !== '' && isset($seenPhones[$phoneKey])) {
-                $errors[] = 'The same phone number is used for more than one passenger on this booking.';
-                break;
-            }
-            $seenNames[$nameKey] = true;
-            $seenPhones[$phoneKey] = true;
-        }
-    }
-
-    // No duplicate with someone who already has a seat on this trip.
-    if (!$errors) {
-        $pdo = Database::connection();
-        foreach ($seats as $i => $seat) {
-            $nameKey = $fullNames[$i];
-            $phoneKey = trim((string) ($phones[$i] ?? $contactPhone)) ?: $contactPhone;
-            $stmt = $pdo->prepare(
-                "SELECT passenger_name FROM trip_passengers
-                 WHERE trip_id = :trip AND payment_status != 'failed'
-                   AND (LOWER(passenger_name) = LOWER(:name) OR (phone = :phone AND phone IS NOT NULL AND phone != ''))"
-            );
-            $stmt->execute(['trip' => $trip['id'], 'name' => $nameKey, 'phone' => $phoneKey]);
-            $existing = $stmt->fetchColumn();
-            if ($existing) {
-                $errors[] = $existing . ' already has a seat on this trip.';
-                break;
-            }
-        }
-    }
-
     if ($errors) {
         return View::render('public/booking/passengers', [
             'pageTitle' => 'Passenger details — Ambasa Liner',
@@ -455,9 +410,12 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
 
 $router->get('/book/pay/{token}', function ($request, $params) {
     \App\Policies\Frontdesk::checkPublicTicket($params['token'], true);
-    $stmt = Database::connection()->prepare(
+    $pdo = Database::connection();
+    \App\Services\OnlineApprovalReminder::sweep($pdo);
+    $stmt = $pdo->prepare(
         'SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
-                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time
+                COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time,
+                trips.route_id
          FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
          WHERE group_token = :token'
     );
@@ -474,6 +432,15 @@ $router->get('/book/pay/{token}', function ($request, $params) {
         exit;
     }
 
+    // The office's phone number(s) for this trip's route, so a customer who's
+    // paid can call ahead and confirm instead of only waiting on approval.
+    $routePhones = [];
+    if ($passengers[0]['route_id']) {
+        $phoneStmt = $pdo->prepare('SELECT phone, label FROM route_phones WHERE route_id = :id ORDER BY id ASC');
+        $phoneStmt->execute(['id' => $passengers[0]['route_id']]);
+        $routePhones = $phoneStmt->fetchAll();
+    }
+
     return View::render('public/booking/pay', [
         'pageTitle' => 'Payment — Ambasa Liner',
         'activePage' => 'book',
@@ -481,10 +448,25 @@ $router->get('/book/pay/{token}', function ($request, $params) {
         'total' => array_sum(array_column($passengers, 'amount')),
         'token' => $params['token'],
         'phone' => $_SESSION['booking_contact_phone'] ?? '',
-        'mpesaEnabled' => true,
-        'simulated' => !Daraja::isConfigured(),
+        'routePhones' => $routePhones,
+        'paybill' => setting('online_paybill', ''),
+        'awaitingApproval' => $passengers[0]['payment_method'] === 'manual',
         'error' => null,
     ]);
+});
+
+// Customer has paid the Paybill/account shown on the payment page and taps
+// "I've paid" — the booking isn't confirmed yet, it just moves from the
+// instant-M-Pesa track onto the office's approval queue (a human checks the
+// Paybill actually received the money, then approves it).
+$router->post('/book/pay/{token}/manual', function ($request, $params) {
+    \App\Policies\Frontdesk::checkPublicTicket($params['token'], true);
+    Database::connection()->prepare(
+        "UPDATE trip_passengers SET payment_method = 'manual' WHERE group_token = :token AND payment_status = 'pending'"
+    )->execute(['token' => $params['token']]);
+
+    header('Location: /book/pay/' . $params['token']);
+    exit;
 });
 
 $router->post('/book/pay/{token}/mpesa', function ($request, $params) {
@@ -612,25 +594,29 @@ $router->post('/book/mpesa/callback', function ($request) {
                     ->execute([$receiptNo,$checkoutId]);
             }
         }
-        $pdo->prepare(
-            'UPDATE trip_passengers SET payment_status = "paid", payment_method = "mpesa", mpesa_receipt = :receipt, amount_paid = amount
-             WHERE mpesa_checkout_id = :checkout'
-        )->execute(['receipt' => $receiptNo, 'checkout' => $checkoutId]);
-
+        // Lock pending tickets until paid so callback retries cannot send duplicate texts.
+        $pdo->beginTransaction();
         $stmt = $pdo->prepare(
             'SELECT trip_passengers.*, COALESCE(trip_passengers.pickup_point,trips.origin) AS origin,
                 COALESCE(trip_passengers.dropoff_point,trips.destination) AS destination, trips.travel_date, trips.departure_time, buses.name AS bus_name
              FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
              JOIN buses ON buses.id = trips.bus_id
-             WHERE mpesa_checkout_id = :checkout'
+             WHERE mpesa_checkout_id = :checkout AND payment_status = "pending" FOR UPDATE'
         );
         $stmt->execute(['checkout' => $checkoutId]);
 
         $groupPassengers = $stmt->fetchAll();
-        $contactPhone = $groupPassengers[0]['phone'] ?? null;
-        if ($contactPhone) {
+        if ($groupPassengers && is_string($receiptNo) && $receiptNo !== '' && is_numeric($paid)
+            && (float)$paid === round(array_sum(array_column($groupPassengers, 'amount')))) {
+            $pdo->prepare("UPDATE trip_passengers SET payment_status='paid', payment_method='mpesa',
+                mpesa_receipt=?, amount_paid=amount WHERE mpesa_checkout_id=? AND payment_status='pending'")
+                ->execute([$receiptNo, $checkoutId]);
+            $pdo->commit();
+            $contactPhone = $groupPassengers[0]['phone'] ?? null;
             foreach ($groupPassengers as $p) {
-                Sms::sendTemplate('ticket_booked', $contactPhone, [
+                $recipient = $p['channel'] === 'office' ? ($p['phone'] ?: $contactPhone) : $contactPhone;
+                if (!$recipient) continue;
+                Sms::sendTemplate('ticket_booked', $recipient, [
                     'name' => $p['passenger_name'],
                     'seat' => $p['seat_label'],
                     'origin' => $p['origin'],
@@ -645,9 +631,11 @@ $router->post('/book/mpesa/callback', function ($request) {
                     'bus' => $p['bus_name'],
                 ]);
             }
+        } else {
+            $pdo->rollBack();
         }
     } elseif ($checkoutId) {
-        Database::connection()->prepare('UPDATE trip_passengers SET payment_status = "failed" WHERE mpesa_checkout_id = :checkout')
+        Database::connection()->prepare('UPDATE trip_passengers SET payment_status = "failed" WHERE mpesa_checkout_id = :checkout AND payment_status = "pending"')
             ->execute(['checkout' => $checkoutId]);
     }
 
@@ -781,12 +769,26 @@ $router->get('/', function () use ($destinations,$fetchPublicSegments) {
     ]);
 });
 
-$router->get('/destinations', function () use ($fetchPublicSegments) {
-    return View::render('public/destinations/index', [
+$router->get('/destinations', function ($request) use ($bookingSchedule) {
+    if (!online_booking_enabled()) {
+        return View::render('public/booking/search', [
+            'pageTitle' => 'Destinations — Ambasa Liner',
+            'activePage' => 'destinations',
+            'bookingEnabled' => false,
+            'date' => date('Y-m-d'),
+            'schedule' => ['pickups' => [], 'pickup' => '', 'destinations' => [], 'dropoff' => '', 'runs' => []],
+        ]);
+    }
+
+    [$date, $schedule] = $bookingSchedule($request);
+
+    return View::render('public/booking/search', [
         'pageTitle' => 'Destinations — Ambasa Liner',
         'activePage' => 'destinations',
         'metaDescription' => 'See every route and stop Ambasa Liner serves — Nairobi, Isiolo, Marsabit, Moyale and every stage between — with fares for each.',
-        'destinations' => $fetchPublicSegments(),
+        'bookingEnabled' => true,
+        'date' => $date,
+        'schedule' => $schedule,
     ]);
 });
 

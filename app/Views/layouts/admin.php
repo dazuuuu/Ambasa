@@ -8,6 +8,10 @@ if (\App\Policies\Frontdesk::active()) {
     require __DIR__ . '/frontdesk.php';
     return;
 }
+if (!isset($previewRole) && ($_SESSION['admin_layout'] ?? 'modern') === 'classic') {
+    require __DIR__ . '/admin-classic.php';
+    return;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -43,15 +47,29 @@ if ('serviceWorker' in navigator) {
 </head>
 <body class="admin-body">
 <div class="admin-shell">
-  <?= component('admin/shared/sidebar', ['activeNav' => $activeNav, 'adminName' => $adminName]) ?>
+  <?= component('admin/shared/sidebar', ['activeNav' => $activeNav, 'adminName' => $adminName, 'previewRole'=>$previewRole ?? null]) ?>
   <div class="admin-main">
+    <?php if (isset($previewRole)): ?>
+      <?= component('admin/shared/preview-bar', compact('previewRole','operators')) ?>
+      <div class="admin-content"><div inert><?= $content ?></div></div>
+    <?php else: ?>
     <?= component('admin/shared/topbar', ['crumb' => ucfirst($activeNav)]) ?>
     <div class="admin-content">
       <?php if (!empty($_SESSION['preview_original'])): ?>
         <div style="background:#fff3cd; border:1px solid #ffe69c; color:#664d03; padding:10px 16px; border-radius:8px; margin-bottom:16px; font-size:0.86rem; display:flex; justify-content:space-between; align-items:center;">
-          <span>Previewing <?= e($adminName) ?>'s dashboard.</span>
+          <span>Live account · <?= e($_SESSION['admin_name']) ?> · Changes are saved.</span>
           <a href="/admin/preview/exit" style="font-weight:600;">Exit Preview</a>
         </div>
+      <?php endif; ?>
+      <?php if (($_SESSION['admin_account_type'] ?? '') === 'superadmin' && $activeNav !== 'seat-issues'):
+        $seatIssueCount = \App\Services\SeatIntegrity::countProblems(\App\Core\Database::connection());
+      ?>
+        <?php if ($seatIssueCount > 0): ?>
+        <div style="background:#fde8e8; border:1px solid #f3b4b4; color:#8a1f1f; padding:10px 16px; border-radius:8px; margin-bottom:16px; font-size:0.86rem; display:flex; justify-content:space-between; align-items:center; gap:12px;">
+          <span><strong><?= $seatIssueCount ?></strong> passenger<?= $seatIssueCount === 1 ? '' : 's' ?> <?= $seatIssueCount === 1 ? 'does' : 'do' ?> not have a real seat right now — assign one or remove them.</span>
+          <a href="/admin/seat-issues" style="font-weight:600; white-space:nowrap;">Review now →</a>
+        </div>
+        <?php endif; ?>
       <?php endif; ?>
       <?php if (!empty($_SESSION['flash_error'])): ?>
         <div class="admin-auth-error" style="margin-bottom:16px;"><?= e($_SESSION['flash_error']) ?></div>
@@ -63,6 +81,7 @@ if ('serviceWorker' in navigator) {
       <?php endif; ?>
       <?= $content ?>
     </div>
+    <?php endif; ?>
   </div>
 </div>
 <script src="/assets/js/admin/shell.js?v=<?= asset_version('js/admin/shell.js') ?>"></script>

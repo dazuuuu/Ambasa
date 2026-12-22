@@ -118,11 +118,11 @@ $db->exec("CREATE TEMPORARY TABLE buses (id INT,total_seats INT,seat_layout TEXT
     UPDATE trip_passengers SET seat_number=id;
     UPDATE admin_users SET office_id=1 WHERE id=2");
 $desk = ['admin_id'=>1, 'admin_account_type'=>'frontdesk','admin_office_id'=>1];
-foreach (['/admin/receipt/ticket/1','/admin/bookings/passenger/1/transfer','/admin/bookings/passenger/1/collect-payment'] as $path) {
+foreach (['/admin/luggage','/admin/receipt/ticket/1','/admin/bookings/passenger/1/transfer','/admin/bookings/passenger/1/collect-payment'] as $path) {
     checkSales(Frontdesk::allows($db,$path,1,1));
-    checkSales(!Frontdesk::allows($db,$path,2,1));
+    if ($path !== '/admin/luggage') checkSales(!Frontdesk::allows($db,$path,2,1));
 }
-foreach (['/admin/bookings/trip/1/manifest.xlsx','/admin/reports/finance.xlsx','/admin/customers','/admin/website','/admin/bookings/passenger/1/delete'] as $path) {
+foreach (['/admin/extra-sales','/admin/bookings/trip/1/manifest.xlsx','/admin/reports/finance.xlsx','/admin/customers','/admin/website','/admin/bookings/passenger/1/delete'] as $path) {
     checkSales(!Frontdesk::allows($db,$path,1,1));
 }
 function recordTestSale($db,$seller,$type,$overrides=[]) {
@@ -131,11 +131,20 @@ function recordTestSale($db,$seller,$type,$overrides=[]) {
 }
 foreach ([['ticket'=>'XYZ'],['seat'=>'1B']] as $invalid) {
     try {
-        recordTestSale($db,$desk,'upgrades',$invalid);
-        throw new RuntimeException('Invalid seat upgrade accepted');
+        if (isset($invalid['ticket'])) recordTestSale($db,$desk,'luggage',$invalid);
+        else recordTestSale($db,$actor,'upgrades',$invalid);
+        throw new RuntimeException('Invalid ticket or upgrade accepted');
     } catch (DomainException $expected) {}
 }
-foreach (array_keys(ExtraSale::TYPES) as $type) recordTestSale($db,$desk,$type);
+foreach (array_keys(ExtraSale::TYPES) as $type) {
+    if ($type !== 'luggage') {
+        try {
+            recordTestSale($db,$desk,$type);
+            throw new RuntimeException('Frontdesk recorded a general sale.');
+        } catch (DomainException $expected) {}
+    }
+    recordTestSale($db,$type === 'luggage' ? $desk : $actor,$type);
+}
 recordTestSale($db,$actor,'cargo',['method'=>'mpesa','reference'=>'TEST654321']);
 try {
     recordTestSale($db,$desk,'luggage',['method'=>'mpesa','reference'=>'TEST654321']);
@@ -143,7 +152,7 @@ try {
 } catch (DomainException $expected) {}
 checkSales((bool)$db->query("SELECT 1 FROM trip_passengers WHERE id=1 AND seat_label='3A' AND has_luggage=1 AND luggage_description='Example'")->fetchColumn());
 $mine = UserSales::report($db,$today,$today,1,0);
-checkSales($mine['totals']['sales']==902.50 && $mine['totals']['cash']==282.50);
+checkSales($mine['totals']['sales']==820.50 && $mine['totals']['cash']==200.50);
 checkSales(count($mine['groups'][1])===1 && !isset($mine['groups']['Online']));
 checkSales(UserSales::report($db,$today,$today,3,0)['totals']['extra_mpesa']==20.50);
 checkSales(UserSales::report($db,$today,$today,0,0)['totals']['sales']==1548);
@@ -163,5 +172,5 @@ preg_match_all('/<th scope="col">([^<]+)<\/th>/', $personal, $headers);
 checkSales($headers[1] === ['User', ...array_values(UserSales::SALES)]);
 checkSales(substr_count($personal, '<thead>') === 1 && str_contains($personal,'>Moyale</h3>') && str_contains($personal,'>Biashara Street</h4>') && str_contains($personal,'>Ana</th>'));
 checkSales(!str_contains($personal,'>Ben<') && !str_contains($personal,'>Joe<') && !str_contains($personal,'>Online<'));
-checkSales(str_contains($personal,'>902.50</td>') && str_contains($personal,'>Sub-Totals</th>'));
+checkSales(str_contains($personal,'>820.50</td>') && str_contains($personal,'>Sub-Totals</th>'));
 echo "Personal report template passed.\n";

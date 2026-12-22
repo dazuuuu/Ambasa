@@ -33,7 +33,7 @@
   <form method="get" action="/admin/travel-list" style="display:flex; gap:10px; flex-wrap:wrap;">
     <div class="field" style="margin:0; flex:1; min-width:220px;">
       <label>Name, phone, receipt or PNR</label>
-      <input type="text" name="q" value="<?= e($q) ?>" placeholder="e.g. John Kamau, 0722xxxxxx, AML-261215-xxxxx, PNRxxxxxxxx">
+      <input type="text" name="q" value="<?= e($q) ?>" placeholder="e.g. John Kamau, 0722xxxxxx, BC01, PNRxxxxxxxx">
     </div>
     <button type="submit" class="admin-btn" style="align-self:end;">Search</button>
   </form>
@@ -65,6 +65,7 @@
             <th>Phone</th>
             <th>Route</th>
             <th>Office</th>
+            <th>Channel</th>
             <th>Travel Date</th>
             <th>Departs</th>
             <th>Seat</th>
@@ -83,6 +84,12 @@
               <td><?= e($r['phone'] ?: '—') ?></td>
               <td><?= e($r['origin']) ?> &rsaquo; <?= e($r['destination']) ?></td>
               <td><?= e($r['office_name'] ?? '—') ?></td>
+              <td>
+                <span style="background:<?= $r['channel']==='office' ? '#722ed1' : '#2f7bd6' ?>; color:white; padding:2px 10px; border-radius:4px; font-size:0.74rem; font-weight:700; white-space:nowrap;"><?= $r['channel']==='office' ? 'OFFICE' : 'ONLINE' ?></span>
+                <?php if ($r['channel']==='office'): ?>
+                  <div style="margin-top:3px; font-size:0.74rem; color:var(--admin-text-soft); white-space:nowrap;"><?= e($r['booked_by_office_name'] ?? 'Unknown office') ?><?= !empty($r['booked_by_name']) ? ' · '.e($r['booked_by_name']) : '' ?></div>
+                <?php endif; ?>
+              </td>
               <td><?= e(date('d M Y', strtotime($r['travel_date']))) ?></td>
               <td><?= e(date('H:i', strtotime($r['departure_time']))) ?></td>
               <td><?= e($r['seat_label'] ?: $r['seat_number']) ?></td>
@@ -90,14 +97,28 @@
               <td><?= e($r['receipt_number'] ?: '—') ?></td>
               <td><?= e($r['pickup_point'] ?: '—') ?></td>
               <td>KES <?= money($r['amount']) ?></td>
-              <td><?= e(ucfirst($r['payment_status'])) ?></td>
+              <td>
+                <?php if ($r['payment_status'] === 'failed'): ?>
+                  <span style="color:var(--admin-pink); font-weight:700;">Reset</span>
+                <?php else: ?>
+                  <?= e(ucfirst($r['payment_status'])) ?>
+                <?php endif; ?>
+              </td>
               <td style="white-space:nowrap;">
-                <a href="/admin/receipt/ticket/<?= (int) $r['id'] ?>?reprint=1" target="_blank" class="admin-btn" style="padding:4px 10px; font-size:0.78rem; text-decoration:none;">Print</a>
-                <form method="post" action="/admin/bookings/passenger/<?= (int) $r['id'] ?>/reset" style="display:inline;" onsubmit="return confirm('Reset this booking? The seat frees up again for someone else, but the record stays on file — this does not remove the passenger.');">
-                  <?= csrf_field() ?>
-                  <input type="hidden" name="redirect" value="<?= e($_SERVER['REQUEST_URI'] ?? '/admin/travel-list') ?>">
-                  <button type="submit" class="admin-logout" style="padding:4px 10px; font-size:0.78rem; color:var(--admin-orange); border-color:var(--admin-orange);">Reset Booking</button>
-                </form>
+                <?php if ($r['payment_status'] === 'failed'): ?>
+                  <form method="post" action="/admin/bookings/passenger/<?= (int) $r['id'] ?>/undo-reset" style="display:inline;" onsubmit="return confirm('Undo this reset and restore the booking?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="redirect" value="<?= e($_SERVER['REQUEST_URI'] ?? '/admin/travel-list') ?>">
+                    <button type="submit" class="admin-btn" style="padding:4px 10px; font-size:0.78rem;">Undo Reset</button>
+                  </form>
+                <?php else: ?>
+                  <a href="/admin/receipt/ticket/<?= (int) $r['id'] ?>?reprint=1" target="_blank" class="admin-btn" style="padding:4px 10px; font-size:0.78rem; text-decoration:none;">Print</a>
+                  <form method="post" action="/admin/bookings/passenger/<?= (int) $r['id'] ?>/reset" style="display:inline;" onsubmit="return confirm('Reset this booking? The seat frees up again for someone else, but the record stays on file — this does not remove the passenger.');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="redirect" value="<?= e($_SERVER['REQUEST_URI'] ?? '/admin/travel-list') ?>">
+                    <button type="submit" class="admin-logout" style="padding:4px 10px; font-size:0.78rem; color:var(--admin-orange); border-color:var(--admin-orange);">Reset Booking</button>
+                  </form>
+                <?php endif; ?>
               </td>
             </tr>
           <?php endforeach; ?>

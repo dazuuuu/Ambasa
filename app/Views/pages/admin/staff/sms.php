@@ -19,7 +19,7 @@ ksort($byProfession);
 .staff-sms .recipient-group { border:1px solid var(--admin-border); border-radius:10px; overflow:hidden }
 .staff-sms .recipient-group + .recipient-group { margin-top:14px }
 .staff-sms .recipient-row {
-  display:grid; grid-template-columns:18px minmax(0,1fr) 12rem; gap:12px; align-items:center;
+  display:grid; grid-template-columns:18px minmax(0,1fr) auto 12rem; gap:12px; align-items:center;
   padding:11px 16px; min-height:48px; cursor:pointer; font-size:.9rem; line-height:1.4;
 }
 .staff-sms .recipient-row + .recipient-row { border-top:1px solid var(--admin-border) }
@@ -34,12 +34,27 @@ ksort($byProfession);
 .staff-sms .recipient-row:hover { background:color-mix(in srgb,var(--admin-blue) 5%,var(--admin-panel)) }
 .staff-sms .recipient-row:has(:checked) { background:color-mix(in srgb,var(--admin-blue) 9%,var(--admin-panel)) }
 .staff-sms .recipient-row:has(:checked) span { color:var(--admin-blue); font-weight:600 }
+.staff-sms .copy-login {
+  border:1px solid var(--admin-border); background:var(--admin-panel); color:var(--admin-text-soft);
+  font-size:.76rem; padding:4px 9px; border-radius:6px; cursor:pointer; white-space:nowrap;
+}
+.staff-sms .copy-login:hover { color:var(--admin-blue); border-color:var(--admin-blue) }
 .staff-sms .actions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between }
 .staff-sms output { font-size:.88rem; color:var(--admin-text-soft) }
+.staff-sms .message-step { margin-top:18px; border-top:1px solid var(--admin-border); padding-top:18px }
+.staff-sms .message-box { position:relative }
+.staff-sms .message-box textarea { width:100%; padding-right:110px; box-sizing:border-box }
+.staff-sms .send-inline {
+  position:absolute; right:10px; bottom:10px; background:#1f9d55; color:#fff; border:0;
+  padding:8px 16px; border-radius:7px; font-size:.85rem; font-weight:600; cursor:pointer;
+}
+.staff-sms .send-inline:hover { background:#188046 }
+.staff-sms .send-inline:disabled { background:#9bbfa9; cursor:not-allowed }
 @media (max-width:600px) {
   .staff-sms .recipient-row { grid-template-columns:18px minmax(0,1fr); gap:2px 12px; padding:10px 12px }
   .staff-sms .recipient-row input { grid-row:1 / span 2 }
   .staff-sms .recipient-row small { grid-column:2; text-align:left }
+  .staff-sms .recipient-row .copy-login { grid-column:2; justify-self:start }
   .staff-sms .profession-heading { grid-template-columns:18px minmax(0,1fr) auto }
   .staff-sms .profession-heading input { grid-row:1 }
   .staff-sms .profession-heading small { grid-column:3 }
@@ -60,10 +75,6 @@ ksort($byProfession);
   <?php endif; ?>
   <form method="post" action="/admin/staff/sms" onsubmit="return confirm(this.elements.namedItem('target')?.value === 'all_staff' ? 'Send a paid SMS to all active staff across every office?' : 'Send this message to everyone selected?')">
     <?= csrf_field() ?>
-    <div class="field">
-      <label for="staffMessage">Message</label>
-      <textarea id="staffMessage" name="message" rows="4" placeholder="Write your SMS…" required></textarea>
-    </div>
     <fieldset>
       <legend>Recipients</legend>
       <?php if ($allCount!==null): ?>
@@ -85,6 +96,7 @@ ksort($byProfession);
               <label class="recipient-row">
                 <input type="checkbox" name="staff_ids[]" value="<?= (int)$m['id'] ?>" class="staff-checkbox">
                 <span><?= e(trim($m['first_name'].' '.($m['last_name'] ?? ''))) ?></span>
+                <button type="button" class="copy-login" data-url="https://ambasaliners.com/staff/login" title="Copy the staff login link to share with this person">Copy login link</button>
                 <small><?= e($m['phone'] ?: 'No phone number') ?></small>
               </label>
             <?php endforeach; ?>
@@ -93,9 +105,15 @@ ksort($byProfession);
         <?php if (!$byProfession): ?><p>No active staff records found.</p><?php endif; ?>
       </fieldset>
     </fieldset>
+    <div class="message-step" id="messageStep" hidden>
+      <label for="staffMessage" style="display:block; font-weight:700; font-size:.95rem; margin-bottom:10px">Message</label>
+      <div class="message-box">
+        <textarea id="staffMessage" name="message" rows="4" placeholder="Write your SMS…" required></textarea>
+        <button type="submit" class="send-inline">Send</button>
+      </div>
+    </div>
     <div class="actions">
       <output id="staffCount" aria-live="polite"></output>
-      <button type="submit" class="admin-btn">Send Message</button>
     </div>
   </form>
 </section>
@@ -103,6 +121,8 @@ ksort($byProfession);
 (() => {
   const target = document.getElementById('staffTarget');
   const selection = document.getElementById('staffSelection');
+  const messageStep = document.getElementById('messageStep');
+  const messageField = document.getElementById('staffMessage');
   const groups = [...selection.querySelectorAll('.recipient-group')].map(group => ({
     toggle: group.querySelector('.profession-toggle'),
     members: [...group.querySelectorAll('.staff-checkbox')]
@@ -119,6 +139,10 @@ ksort($byProfession);
       total += count;
     }
     document.getElementById('staffCount').textContent = all ? 'All staff selected' : total + ' selected';
+    const hasRecipients = all || total > 0;
+    messageStep.hidden = !hasRecipients;
+    messageField.required = hasRecipients;
+    if (hasRecipients && document.activeElement !== messageField) messageField.focus({ preventScroll: false });
   }
   for (const {toggle, members} of groups) {
     toggle.addEventListener('change', () => {
@@ -128,6 +152,19 @@ ksort($byProfession);
   selection.addEventListener('change',update);
   target?.addEventListener('change',update);
   window.addEventListener('pageshow',update);
+  for (const btn of document.querySelectorAll('.copy-login')) {
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      try {
+        await navigator.clipboard.writeText(btn.dataset.url);
+        const original = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = original; }, 1500);
+      } catch {
+        prompt('Copy this login link:', btn.dataset.url);
+      }
+    });
+  }
   update();
 })();
 </script>

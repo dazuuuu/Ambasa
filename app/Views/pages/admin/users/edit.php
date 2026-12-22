@@ -34,6 +34,12 @@ $isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor
       <label>Email <?= $isFrontdesk ? '(optional)' : '(login)' ?></label>
       <input type="email" name="email" value="<?= e($admin['email'] ?? '') ?>" <?= $isFrontdesk ? '' : 'required' ?>>
     </div>
+    <?php if (!$isSuperadmin): ?>
+    <div class="field" style="margin-bottom:16px;">
+      <label>Username (login)</label>
+      <input type="text" value="<?= e($admin['username'] ?? '') ?>" disabled placeholder="Not set yet">
+    </div>
+    <?php endif; ?>
     <?php if ($isFrontdesk): ?>
     <div class="field" style="margin-bottom:16px;">
       <label>ID number</label>
@@ -113,9 +119,55 @@ $isFrontdesk = !$isSuperadmin && in_array($currentType, ['frontdesk', 'conductor
       </label>
     <?php endif; ?>
 
+    <?php if ($isFrontdesk):
+      $currentReportPerms = array_filter(explode(',', (string) ($admin['report_permissions'] ?? '')));
+      $hasLimitedReports = (bool) $currentReportPerms;
+    ?>
+      <div class="field" style="margin-bottom:16px;">
+        <label>Report access</label>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
+          <label style="display:flex; align-items:center; gap:8px; font-weight:400; text-transform:none; font-size:0.86rem;">
+            <input type="radio" name="report_access" value="all" <?= !$hasLimitedReports ? 'checked' : '' ?> onclick="document.getElementById('reportChecklist').style.display='none';">
+            All reports
+          </label>
+          <label style="display:flex; align-items:center; gap:8px; font-weight:400; text-transform:none; font-size:0.86rem;">
+            <input type="radio" name="report_access" value="selected" <?= $hasLimitedReports ? 'checked' : '' ?> onclick="document.getElementById('reportChecklist').style.display='grid';">
+            Only selected reports
+          </label>
+        </div>
+        <div id="reportChecklist" style="display:<?= $hasLimitedReports ? 'grid' : 'none' ?>; grid-template-columns:repeat(2,1fr); gap:6px; margin-top:10px; max-height:260px; overflow:auto; border:1px solid var(--admin-border, #2a2d3d); border-radius:8px; padding:12px;">
+          <?php foreach (\App\Services\FrontdeskReport::TILES as $slug => [$label, $url]): ?>
+            <label style="display:flex; align-items:center; gap:6px; font-weight:400; text-transform:none; font-size:0.8rem;">
+              <input type="checkbox" name="report_permissions[]" value="<?= e($slug) ?>" <?= in_array($slug, $currentReportPerms, true) ? 'checked' : '' ?>>
+              <?= e($label) ?>
+            </label>
+          <?php endforeach; ?>
+        </div>
+      </div>
+    <?php endif; ?>
+
     <div style="display:flex; gap:10px; margin-top:16px;">
       <button type="submit" class="admin-btn">Save</button>
       <a href="/admin/users" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">Cancel</a>
     </div>
   </form>
 </div>
+
+<?php if (!$isSuperadmin): ?>
+<div class="admin-card" style="max-width:560px; margin-top:16px;">
+  <div class="admin-card-title">Reset login</div>
+  <?php if (!empty($_GET['new_username'])): ?>
+    <p role="status">New username: <strong><?= e($_GET['new_username']) ?></strong> — share this with them to sign in at /staff/login.</p>
+  <?php endif; ?>
+  <p style="color:var(--admin-text-soft); font-size:0.85rem;">
+    Generates (or regenerates) this account's username, from their name, for the shared sign-in page.
+    Their password or PIN does not change.
+  </p>
+  <form method="post" action="/admin/users/<?= (int) $admin['id'] ?>/reset-username">
+    <?= csrf_field() ?>
+    <button type="submit" class="admin-logout" style="width:auto; padding:9px 18px;">
+      <?= $admin['username'] ? 'Regenerate username' : 'Generate username' ?>
+    </button>
+  </form>
+</div>
+<?php endif; ?>

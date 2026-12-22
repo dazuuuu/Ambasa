@@ -9,6 +9,7 @@ final class OfficeFinance
     private const EMPTY = [
         'bookings'=>0, 'parcels'=>0, 'online'=>0, 'extras'=>0, 'gross'=>0,
         'approved'=>0, 'pending'=>0, 'rejected'=>0, 'net'=>0, 'handover'=>0,
+        'mpesa_paybill'=>0, 'mpesa_agent'=>0,
     ];
 
     public static function report(PDO $db, int $actor, string $from, string $to, int $selected): array
@@ -51,12 +52,21 @@ final class OfficeFinance
                 UNION ALL
                 SELECT NULL,office_id,sale_date,'handover',COALESCE(net_collected,grand_total)
                 FROM frontdesk_sales_confirmations WHERE sale_date>=? AND sale_date<? AND status='collected'
+                UNION ALL
+                SELECT IF(p.channel='online',NULL,p.created_by), t.office_id, DATE(p.created_at),
+                    CONCAT('mpesa_',p.mpesa_mode), p.amount_paid
+                FROM $tickets p JOIN trips t ON t.id=p.trip_id
+                WHERE p.created_at>=? AND p.created_at<? AND p.payment_status!='failed' AND p.amount_paid>0 AND p.mpesa_mode IS NOT NULL
+                UNION ALL
+                SELECT p.recorded_by, p.origin_office_id, DATE(p.created_at), CONCAT('mpesa_',p.mpesa_mode), p.amount_paid
+                FROM parcels p
+                WHERE p.created_at>=? AND p.created_at<? AND p.payment_status!='failed' AND p.amount_paid>0 AND p.mpesa_mode IS NOT NULL
             ) entries LEFT JOIN admin_users u ON u.id=entries.seller
             WHERE ?=0 OR COALESCE(u.office_id,entries.fallback_office)=?
             GROUP BY branch,day_key,kind ORDER BY day_key DESC";
         $range = [$from,(new \DateTimeImmutable($to))->modify('+1 day')->format('Y-m-d')];
         $query = $db->prepare($sql);
-        $query->execute([...$range,...$range,...$range,...$range,...$range,$office,$office]);
+        $query->execute([...$range,...$range,...$range,...$range,...$range,...$range,...$range,$office,$office]);
         $online = ['id'=>null,'main_location'=>'Online','name'=>'Website','totals'=>self::EMPTY,'days'=>[]];
         foreach ($query as $row) {
             // Split only after the office access filter has been applied.

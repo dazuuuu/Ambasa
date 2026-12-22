@@ -16,35 +16,77 @@ final class SeatTransfer
                     && (int) $passenger['created_by'] === (int) $session['admin_id']));
     }
 
-    public static function transfer(PDO $pdo, array $session, int $id, string $previous, string $name, string $phone): int
+    public static function transfer(PDO $pdo, array $session, int $id, string $previous, int $newSeat): int
     {
         $pdo->beginTransaction();
         try {
-            $stmt = $pdo->prepare('SELECT p.*, t.office_id, t.status FROM trip_passengers p
+            $stmt = $pdo->prepare('SELECT p.*, t.office_id, t.status, t.bus_id FROM trip_passengers p
                 JOIN trips t ON t.id=p.trip_id WHERE p.id=? FOR UPDATE');
             $stmt->execute([$id]);
             $p = $stmt->fetch();
             if (!$p || !self::allowed($session, $p, $p) || $p['passenger_name'] !== $previous) {
                 throw new \DomainException('Seat unavailable for transfer. Refresh the travel list.');
             }
-            if (!$name || mb_strlen($name) > 150 || strcasecmp($name, $previous) === 0
-                || !preg_match('/^\+?[0-9]{7,15}$/D', $phone)) {
-                throw new \DomainException('Enter a different passenger name and a valid phone number.');
-            }
-            $duplicate = $pdo->prepare("SELECT id FROM trip_passengers WHERE trip_id=? AND id!=?
-                AND payment_status!='failed' AND (passenger_name=? OR phone=?)");
-            $duplicate->execute([$p['trip_id'], $id, $name, $phone]);
-            if ($duplicate->fetchColumn()) {
-                throw new \DomainException('A passenger with this name or phone already has a seat on this trip.');
+            if (!\App\Services\TripSeats::available($pdo, (int) $p['trip_id'], [$newSeat])) {
+                throw new \DomainException('That seat is not available.');
             }
 
+            $bus = $pdo->prepare('SELECT seat_layout, total_seats FROM buses WHERE id=?');
+            $bus->execute([$p['bus_id']]);
+            $busRow = $bus->fetch();
+            $layout = \App\Support\BusLayout::decode($busRow['seat_layout'] ?? null, (int) $busRow['total_seats']);
+            $newLabel = \App\Support\BusLayout::labels($layout)[$newSeat] ?? (string) $newSeat;
+
             $pdo->prepare('INSERT INTO seat_transfers
-                (passenger_id, receipt_number, previous_name, new_name, transferred_by) VALUES (?,?,?,?,?)')
-                ->execute([$id, $p['receipt_number'], $previous, $name, $session['admin_id']]);
-            $pdo->prepare('UPDATE trip_passengers SET passenger_name=?, phone=?, id_number=NULL, gender=NULL WHERE id=?')
-                ->execute([$name, $phone, $id]);
+                (passenger_id, receipt_number, previous_name, new_name, transferred_by, from_trip_id, to_trip_id) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$id, $p['receipt_number'], $p['seat_label'] ?: $p['seat_number'], $newLabel, $session['admin_id'], $p['trip_id'], $p['trip_id']]);
+            $pdo->prepare('UPDATE trip_passengers SET seat_number=?, seat_label=? WHERE id=?')
+                ->execute([$newSeat, $newLabel, $id]);
             $pdo->commit();
             return (int) $p['trip_id'];
+        } catch (\Throwable $error) {
+            $pdo->rollBack();
+            throw $error;
+        }
+    }
+
+    // Moves a passenger onto a different trip entirely (a different date,
+    // time or route) — not just a different seat on the same bus.
+    public static function transferToTrip(PDO $pdo, array $session, int $id, int $toTripId, int $newSeat): array
+    {
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT p.*, t.office_id, t.status, t.bus_id FROM trip_passengers p
+                JOIN trips t ON t.id=p.trip_id WHERE p.id=? FOR UPDATE');
+            $stmt->execute([$id]);
+            $p = $stmt->fetch();
+            if (!$p || !self::allowed($session, $p, $p)) {
+                throw new \DomainException('This booking can no longer be switched. Refresh and try again.');
+            }
+
+            $toTrip = $pdo->prepare("SELECT * FROM trips WHERE id = ? AND status = 'scheduled' FOR UPDATE");
+            $toTrip->execute([$toTripId]);
+            $toTripRow = $toTrip->fetch();
+            if (!$toTripRow) {
+                throw new \DomainException('That trip is not available for booking.');
+            }
+            if (!\App\Services\TripSeats::available($pdo, $toTripId, [$newSeat])) {
+                throw new \DomainException('That seat is not available on the chosen trip.');
+            }
+
+            $bus = $pdo->prepare('SELECT seat_layout, total_seats FROM buses WHERE id=?');
+            $bus->execute([$toTripRow['bus_id']]);
+            $busRow = $bus->fetch();
+            $layout = \App\Support\BusLayout::decode($busRow['seat_layout'] ?? null, (int) $busRow['total_seats']);
+            $newLabel = \App\Support\BusLayout::labels($layout)[$newSeat] ?? (string) $newSeat;
+
+            $pdo->prepare('INSERT INTO seat_transfers
+                (passenger_id, receipt_number, previous_name, new_name, transferred_by, from_trip_id, to_trip_id) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$id, $p['receipt_number'], $p['seat_label'] ?: $p['seat_number'], $newLabel, $session['admin_id'], $p['trip_id'], $toTripId]);
+            $pdo->prepare('UPDATE trip_passengers SET trip_id=?, seat_number=?, seat_label=? WHERE id=?')
+                ->execute([$toTripId, $newSeat, $newLabel, $id]);
+            $pdo->commit();
+            return ['from_trip_id' => (int) $p['trip_id'], 'to_trip_id' => $toTripId, 'passenger_name' => $p['passenger_name']];
         } catch (\Throwable $error) {
             $pdo->rollBack();
             throw $error;

@@ -2,6 +2,7 @@
 /** @var array $trip, array $passengers, array $layout, array $seatLabels, array $booked, array $reserved, array $locked, string|null $lockedComment, bool $mpesaEnabled, array $stopOffices, array $pickupPoints, array $dropoffPoints, array $pickupPointFares, bool $isOwnOfficeTrip, string|null $myOfficeName, string|null $myOfficeLocation */
 $reserved = $reserved ?? [];
 $locked = $locked ?? [];
+$undoableResets = $undoableResets ?? [];
 $pickupPoints = $pickupPoints ?? [];
 $dropoffPoints = $dropoffPoints ?? [];
 $pickupPointFares = $pickupPointFares ?? [];
@@ -15,42 +16,9 @@ $canMarkDeparted = ($_SESSION['admin_role'] ?? null) === 'superadmin'
 $canEndTrip = in_array($_SESSION['admin_account_type'] ?? '', ['admin', 'superadmin'], true);
 ?>
 <?php if (isset($_GET['transferred'])): ?>
-  <p role="status">Seat transferred. Use Notify to send a trip reminder to the new passenger.</p>
+  <p role="status">Seat changed.</p>
 <?php endif; ?>
-<div class="admin-card" style="margin-bottom:20px;">
-  <div style="display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-    <div>
-      <div class="admin-card-title">Trip</div>
-      <h2 style="font-size:1.1rem; margin:4px 0 10px; text-transform:none;">
-        <?= e($trip['origin']) ?> &rsaquo; <?= e($trip['destination']) ?> &middot; <?= e($trip['bus_name']) ?>
-      </h2>
-      <p style="color:var(--admin-text-soft); font-size:0.88rem; margin:0;">
-        <?= e(date('l, j F Y', strtotime($trip['travel_date']))) ?> &middot;
-        Departs <?= e(date('H:i', strtotime($trip['departure_time']))) ?> &middot;
-        Fare KES <?= money($trip['price']) ?>
-        <?php if ($trip['status'] === 'departed'): ?> &middot; <span style="color:var(--admin-blue, #2563eb); font-weight:700;">Departed <?= $trip['actual_departure_at'] ? e(date('H:i', strtotime($trip['actual_departure_at']))) : '' ?></span>
-        <?php elseif ($trip['status'] === 'arrived'): ?> &middot; <span style="color:var(--admin-green); font-weight:700;">Arrived</span><?php endif; ?>
-      </p>
-    </div>
-    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-      <a href="/admin/bookings/trip/<?= (int) $trip['id'] ?>/manifest.xlsx" class="admin-btn" style="padding:8px 14px; text-decoration:none;">Travel Manifest (Excel)</a>
-      <a href="/admin/bookings/trip/<?= (int) $trip['id'] ?>/parcel-manifest.xlsx" class="admin-logout" style="width:auto; padding:8px 14px; text-decoration:none;">Parcel Manifest (Excel)</a>
-      <?php if ($trip['status'] === 'scheduled' && $canEndTrip): ?>
-        <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/departed" onsubmit="return confirm('Check out this bus from <?= e($trip['origin']) ?> now? Every stop and the final office will be notified.');">
-          <?= csrf_field() ?>
-          <button type="submit" class="admin-logout" style="width:auto; padding:8px 14px; color:#2563eb; border-color:#2563eb;">Check Out (Departed)</button>
-        </form>
-      <?php endif; ?>
-      <?php if ($trip['status'] !== 'arrived' && $canEndTrip): ?>
-        <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/arrived" onsubmit="return confirm('Check in this bus and end the trip — notify every parcel it carried, sender told it arrived safely, recipient told to come collect it?');">
-          <?= csrf_field() ?>
-          <button type="submit" class="admin-logout" style="width:auto; padding:8px 14px; color:var(--admin-green); border-color:var(--admin-green);">Check In (Arrived) — End Trip</button>
-        </form>
-      <?php endif; ?>
-    </div>
-  </div>
-</div>
-
+<?= component('booking/trip-header', compact('trip','canEndTrip')) ?>
 <?php require __DIR__.'/../../../components/booking/walkin.php'; ?>
 
 <?php if ($stopOffices): ?>
@@ -138,20 +106,41 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
 </script>
 <?php endif; ?>
 
+<?php if ($undoableResets): ?>
 <div class="admin-card" style="margin-bottom:20px;">
-  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
-    <div class="admin-card-title" style="margin:0;">Travel List (<?= count($passengers) ?>)</div>
-    <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/notify-all" onsubmit="return confirm('Notify every passenger with a phone number on this trip?');">
-      <?= csrf_field() ?>
-      <button type="submit" class="admin-btn">Notify All</button>
-    </form>
-  </div>
+  <div class="admin-card-title" style="margin:0 0 10px;">Recently reset bookings</div>
+  <p style="color:var(--admin-text-soft); font-size:0.84rem; margin:0 0 14px;">
+    These seats were reset on this trip and can still be undone, unless someone else has since booked that seat.
+  </p>
+  <?php foreach ($undoableResets as $r): $backup = $r['reset_backup'] !== null ? json_decode($r['reset_backup'], true) : null; ?>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--admin-border); flex-wrap:wrap;">
+      <div style="font-size:0.86rem;">
+        <strong><?= e($r['seat_label'] ?? (string) $r['seat_number']) ?></strong> · <?= e($r['passenger_name']) ?>
+        <span style="color:var(--admin-text-soft);"><?= e($r['phone'] ?: '—') ?></span>
+        <span style="color:var(--admin-text-soft);"> · will restore to paid, KES <?= number_format((float) ($backup['amount_paid'] ?? $r['amount']), 2) ?></span>
+      </div>
+      <form method="post" action="/admin/bookings/passenger/<?= (int) $r['id'] ?>/undo-reset" onsubmit="return confirm('Undo this reset and restore the booking?');">
+        <?= csrf_field() ?>
+        <button type="submit" class="admin-btn" style="width:auto; padding:6px 14px; font-size:0.82rem;">Undo Reset</button>
+      </form>
+    </div>
+  <?php endforeach; ?>
+</div>
+<?php endif; ?>
+
+<div class="admin-card" style="margin-bottom:20px;">
+  <div class="admin-card-title" style="margin:0 0 16px;">Travel List (<?= count($passengers) ?>)</div>
 
   <?php if (empty($passengers)): ?>
     <p style="color:var(--admin-text-soft); font-size:0.88rem;">No passengers booked yet.</p>
   <?php else: ?>
+    <div style="display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap;">
+      <label for="seatSearchInput" style="font-size:0.85rem; color:var(--admin-text-soft);">Check a seat</label>
+      <input type="text" id="seatSearchInput" placeholder="e.g. 16A or 31" style="padding:7px 10px; border:1px solid var(--admin-border); border-radius:6px; font-size:0.85rem; width:140px;">
+      <span id="seatSearchResult" style="font-size:0.84rem;"></span>
+    </div>
     <div style="overflow-x:auto;">
-    <table style="width:100%; border-collapse:collapse; white-space:nowrap;">
+    <table style="width:100%; border-collapse:collapse; white-space:nowrap;" id="travelListTable">
       <thead>
         <tr style="text-align:left; font-size:0.72rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--admin-text-soft);">
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Seat</th>
@@ -166,7 +155,7 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
       </thead>
       <tbody>
         <?php foreach ($passengers as $p): ?>
-          <tr style="font-size:0.85rem;">
+          <tr style="font-size:0.85rem;" data-seat-number="<?= (int) $p['seat_number'] ?>" data-seat-label="<?= e(strtoupper((string) ($p['seat_label'] ?? ''))) ?>">
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); font-weight:700;"><?= e($p['seat_label'] ?? $p['seat_number']) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);" id="pax-name-<?= (int) $p['id'] ?>"><?= e($p['passenger_name']) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);" id="pax-phone-<?= (int) $p['id'] ?>"><?= e($p['phone'] ?: '—') ?></td>
@@ -178,7 +167,12 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
                 <span style="color:var(--admin-text-soft);">—</span>
               <?php endif; ?>
             </td>
-            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-transform:capitalize;"><?= e($p['channel']) ?></td>
+            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);">
+              <span style="background:<?= $p['channel']==='office' ? '#722ed1' : '#2f7bd6' ?>; color:white; padding:2px 10px; border-radius:4px; font-size:0.76rem; font-weight:700; white-space:nowrap;"><?= $p['channel']==='office' ? 'OFFICE' : 'ONLINE' ?></span>
+              <?php if ($p['channel']==='office'): ?>
+                <div style="margin-top:4px; font-size:0.76rem; color:var(--admin-text-soft);"><?= e($p['booked_by_office_name'] ?? 'Unknown office') ?><?= !empty($p['booked_by_name']) ? ' · '.e($p['booked_by_name']) : '' ?></div>
+              <?php endif; ?>
+            </td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);">
               <?php if ($p['payment_status'] === 'paid'): ?>
                 <span style="color:var(--admin-green); font-weight:700;">Paid</span>
@@ -203,20 +197,28 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
                   <?= $p['boarded'] ? 'Boarded' : 'Mark boarded' ?>
                 </button>
               </form>
+              <?php if (!empty($p['absent_reason'])): ?>
+                <div style="margin-top:4px; font-size:0.76rem; color:var(--admin-pink); font-weight:600;">Not on bus: <?= e($p['absent_reason']) ?></div>
+              <?php endif; ?>
             </td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-align:right;">
               <?php if (\App\Services\SeatTransfer::allowed($_SESSION, $trip, $p)): ?>
                 <a href="/admin/extra-sales?ticket=<?= rawurlencode($p['receipt_number']) ?>">Upgrade or add luggage</a>
                 <details style="margin:6px 0">
-                  <summary style="cursor:pointer">Transfer seat</summary>
+                  <summary style="cursor:pointer">Swap seat</summary>
                   <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/transfer"
                         style="display:grid;gap:8px;text-align:left;padding:10px"
-                        onsubmit="return confirm('Transfer this paid seat to the new passenger at no extra charge?')">
+                        onsubmit="return confirm('Move <?= e($p['passenger_name']) ?> to the seat you clicked?')">
                     <?= csrf_field() ?>
                     <input type="hidden" name="previous_name" value="<?= e($p['passenger_name']) ?>">
-                    <label>New passenger name <input name="passenger_name" maxlength="150" required></label>
-                    <label>New phone <input type="tel" name="phone" maxlength="20" required></label>
-                    <button class="admin-btn">Confirm transfer</button>
+                    <p style="margin:0;color:var(--admin-text-soft);font-size:0.85rem;">Click an empty seat:</p>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                      <?php foreach (array_filter($layout['seats'], fn($seat) => empty($seat['staff'])) as $seat): ?>
+                        <?php if (!in_array($seat['number'], $booked, true)): ?>
+                          <button type="submit" name="seat_number" value="<?= (int) $seat['number'] ?>" class="admin-btn" style="width:auto;padding:8px 12px;"><?= e($seatLabels[$seat['number']] ?? (string) $seat['number']) ?></button>
+                        <?php endif; ?>
+                      <?php endforeach; ?>
+                    </div>
                   </form>
                 </details>
               <?php endif; ?>
@@ -240,6 +242,36 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
       </tbody>
     </table>
     </div>
+    <script>
+    (function () {
+      var input = document.getElementById('seatSearchInput');
+      var result = document.getElementById('seatSearchResult');
+      var rows = document.querySelectorAll('#travelListTable tbody tr[data-seat-number]');
+      input.addEventListener('input', function () {
+        var q = input.value.trim().toUpperCase();
+        var match = null;
+        rows.forEach(function (row) {
+          row.style.outline = '';
+          row.style.background = '';
+        });
+        if (q === '') { result.textContent = ''; return; }
+        rows.forEach(function (row) {
+          if (row.dataset.seatLabel === q || row.dataset.seatNumber === q) match = row;
+        });
+        if (match) {
+          match.style.outline = '2px solid #2f7bd6';
+          match.style.background = 'rgba(47,123,214,0.08)';
+          match.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var name = match.querySelector('td:nth-child(2)').textContent.trim();
+          result.style.color = 'var(--admin-green)';
+          result.textContent = 'Found: ' + name;
+        } else {
+          result.style.color = 'var(--admin-pink)';
+          result.textContent = 'No booking found for that seat.';
+        }
+      });
+    })();
+    </script>
   <?php endif; ?>
 </div>
 
@@ -254,7 +286,7 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
       </div>
       <div class="field" style="margin-bottom:18px;">
         <label>Phone</label>
-        <input type="tel" name="phone" id="paxEditPhone">
+        <input type="tel" data-local-mobile name="phone" id="paxEditPhone">
       </div>
       <div style="display:flex; gap:10px;">
         <button type="submit" class="admin-btn">Save</button>

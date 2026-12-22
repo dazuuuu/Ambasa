@@ -13,7 +13,7 @@ final class TripSeats
 
     public static function version(array $trip): string
     {
-        return hash('sha256', serialize([$trip['bus_id'], $trip['locked_seats'], $trip['locked_seats_comment']]));
+        return hash('sha256', serialize([$trip['bus_id'], $trip['locked_seats'], $trip['locked_seats_groups'] ?? $trip['locked_seats_comment']]));
     }
 
     // Both booking channels and lock edits take the trip row first, then
@@ -21,7 +21,7 @@ final class TripSeats
     public static function available(PDO $db, int $id, array $seats, ?string $lockVersion = null): bool
     {
         if (!$db->inTransaction()) throw new \LogicException('Seat checks require a transaction.');
-        $stmt = $db->prepare('SELECT t.bus_id, t.status, t.locked_seats, t.locked_seats_comment,
+        $stmt = $db->prepare('SELECT t.bus_id, t.status, t.locked_seats, t.locked_seats_comment, t.locked_seats_groups,
             b.total_seats, b.seat_layout FROM trips t JOIN buses b ON b.id=t.bus_id WHERE t.id=? FOR UPDATE');
         $stmt->execute([$id]);
         $trip = $stmt->fetch(PDO::FETCH_ASSOC);

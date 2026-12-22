@@ -1,0 +1,231 @@
+body.admin-body.fd {
+  --admin-bg:#f3f4f6;
+  --admin-purple:#007c68;
+  --fd-green:#24c5a3;
+  --fd-orange:#ffa515;
+  --fd-dark:#131c2e;
+  background:var(--admin-bg);
+  height:auto;
+  min-height:100%;
+  overflow:auto;
+  font:15px/1.45 "Segoe UI",Roboto,Arial,sans-serif;
+}
+.fd [hidden] {display:none!important}
+.fd-width {width:min(94%,1500px);margin-inline:auto}
+.fd-bar {background:var(--fd-dark);color:white;position:sticky;top:0;z-index:20}
+.fd-bar .fd-width,.fd-bar nav,.fd-tab,.fd-heading,.fd-welcome,.fd-filter,.fd-actions a,.fd-home,.desk-row,.fd .desk :is(nav,header) {display:flex;align-items:center}
+.fd-bar .fd-width {min-height:84px}
+.fd-logo {flex:1;text-align:center}
+.fd-logo img {display:block;margin:auto;width:54px;height:48px;object-fit:contain}
+.fd-bar nav {flex:2;justify-content:space-between;gap:6px}
+.fd-tab {gap:10px;padding:12px 18px;font-size:.88rem;font-weight:600;text-transform:uppercase;cursor:pointer;border-radius:5px}
+.fd-tab::-webkit-details-marker {display:none}
+.fd-tab[aria-current],.fd-tab:hover,.fd-menu[open] .fd-tab {background:#ffffff20}
+.fd-tab i {display:grid;place-items:center;width:28px;height:34px;border-radius:6px;background:#556674}
+.fd-ticketing i {background:#81569c}
+.fd-parcel i {background:#eb3456}
+.fd-reports i {background:#00a78e}
+.fd-settings i {background:#107fd8}
+.fd-menu {position:relative}
+.fd-options {position:absolute;top:calc(100% + 5px);right:0;min-width:208px;max-height:70vh;overflow-y:auto;background:white;padding:6px;border-radius:10px;box-shadow:0 10px 36px #0d193435;color:#172136}
+.fd-options :is(button,a) {font:inherit;display:block;cursor:pointer;padding:10px 13px;text-align:left;width:100%;border:0;border-radius:6px;background:none}
+.fd-options button {color:#b11b33}
+.fd-options :is(button,a):hover {background:#ecf7f5}
+.fd-banner {background:#40454c;color:white;padding:20px 0 95px}
+.fd-heading,.fd-welcome,.fd .desk header {justify-content:space-between}
+.fd-heading h1 {font-size:1.08rem;font-weight:600;margin:0}
+.fd-home {width:fit-content;gap:4px;font-size:.78rem;color:#e5e7eb;margin:8px 0 16px}
+.fd-home svg {width:13px}
+.fd-avatar {position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff1db;color:#182336;font-weight:700;font-size:20px}
+.fd-avatar img {width:100%;height:100%;object-fit:cover;border-radius:50%}
+.fd-avatar .badge {position:absolute;bottom:-4px;left:0;font-size:11px;color:white;background:#e42a46;padding:1px 5px;border-radius:12px}
+.fd-tab .badge {font-size:11px;font-weight:700;color:white;background:#e42a46;padding:1px 7px;border-radius:12px;text-transform:none;line-height:1.5}
+.fd-welcome,.fd-filter,.desk-row,.fd .desk :is(nav,header) {gap:12px;flex-wrap:wrap}
+.fd-welcome h2 {font-weight:500;font-size:1.45rem;margin:0 0 8px}
+.fd-welcome p {margin:0;color:#e6e9ee}
+.fd-filter {width:min(58%,820px);justify-content:space-between}
+.fd-filter :is(input,select) {border:1px solid #dde1e6;padding:10px 12px;border-radius:5px;background:white;color:#30343a;font:inherit;min-height:43px;min-width:0}
+.fd-filter button,.fd-actions .fd-primary {background:var(--fd-orange);color:#281b06}
+.fd-filter button {font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:24px;min-width:115px;padding:12px 24px}
+.fd main.admin-content {display:block;overflow:visible;margin-top:-65px;padding:0 0 48px}
+.fd-panels {display:grid;grid-template-columns:5fr 7fr;gap:clamp(18px,2.5vw,40px)}
+.fd-panel,.fd .admin-card {background:white;padding:clamp(18px,1.6vw,28px);border-radius:16px;box-shadow:0 9px 22px #1419231c,0 2px 4px #1419230d;border:0;min-width:0}
+.fd-panels .fd-panel {min-height:clamp(405px,49vh,540px)}
+.fd-panel h2,.fd .desk h2 {font-size:1.22rem;font-weight:600;margin:0}
+.fd-panel p {margin:3px 0 18px;color:#515963;font-size:.94rem}
+.fd-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px clamp(14px,2vw,36px)}
+.fd-actions + h2 {margin-top:22px}
+.fd-actions a {justify-content:center;gap:6px;padding:9px 8px;background:var(--fd-green);color:#102e2a;border-radius:24px;text-align:center;font-size:.92rem;min-height:40px;font-weight:500}
+.fd-actions svg {flex:none}
+.fd-actions a:hover,.fd-filter button:hover {filter:brightness(.94)}
+.fd-actions .fd-primary {background:var(--fd-orange)}
+.fd-actions .fd-alert {background:#e42a46;color:#fff;animation:fd-alert-pulse 1.6s ease-in-out infinite}
+@keyframes fd-alert-pulse {0%,100%{box-shadow:0 0 0 0 #e42a4666}50%{box-shadow:0 0 0 6px #e42a4600}}
+.fd-panels section:first-child .fd-actions:last-child a:last-child {grid-column:2}
+.fd-actions.fd-reports {row-gap:clamp(24px,4.6vh,52px)}
+.fd-totals {margin-top:30px}
+.fd .desk-values {display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:18px}
+.fd .desk-values strong {display:block;font-size:1.15rem}
+.fd .desk small,.fd-panel small {color:var(--admin-text-soft)}
+.fd .desk .admin-card,.fd .desk nav {margin-bottom:18px;overflow-x:auto}
+.fd .desk :is(.admin-btn,.admin-logout) {width:auto;padding:10px 14px;display:inline-flex}
+.fd .desk-row input {width:auto;max-width:100%}
+.fd .desk-row label input {display:block}
+.fd .desk-row label {max-width:100%}
+.fd .desk-row .admin-logout {width:auto;margin:0;text-decoration:none}
+.fd #deskAccount::backdrop {background:#10182699}
+.fd #deskAccount .admin-btn {width:100%}
+.fd #deskAccount .admin-logout {text-align:center}
+.fd .desk > nav {background:white;padding:10px;border-radius:12px}
+.fd .desk .admin-card a:not([class]) {color:var(--admin-purple);text-decoration:underline}
+.fd #toggleSeatLocks {color:#075e59;font-weight:600;background:#e2f7f2;border:1px solid #9cdbd2}
+.fd #toggleSeatLocks[aria-pressed=true] {background:#ffe6e8;color:#922136;border-color:#ffadb2}
+.fd #myTickets {margin-top:18px}
+.fd .preview-bar .admin-menu-btn {display:none}
+@media (max-width:1100px) {
+  .fd-logo {flex:0 0 11%}
+  .fd-tab {padding:10px;gap:6px;font-size:.8rem}
+  .fd-filter {width:auto}
+  .fd-actions a {font-size:.85rem}
+}
+@media (max-width:850px) {
+  .fd-panels {grid-template-columns:1fr}
+  .fd-panels .fd-panel {min-height:0}
+  .fd-actions.fd-reports {row-gap:10px}
+  .fd-logo {flex-basis:8%}
+  .fd-logo img {width:36px}
+  .fd-tab {flex-direction:column;font-size:.7rem;padding:6px;gap:4px}
+  .fd-tab i {width:26px;height:26px}
+  .fd-welcome {align-items:flex-start;flex-direction:column}
+  .fd-filter {width:100%;gap:8px}
+  .fd-menu {position:static}
+  .fd-options {top:100%;right:3%;left:3%}
+}
+@media (max-width:620px) {
+  .fd-bar .fd-width {width:100%;min-height:72px}
+  .fd-logo {display:none}
+  .fd-bar nav {gap:0;display:grid;grid-template-columns:repeat(5,1fr)}
+  .fd-tab {font-size:clamp(9px,2.45vw,12px);padding:8px 0}
+  .fd-filter {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fd-filter :is(input,select,button) {font-size:.85rem;width:100%;padding:8px}
+  .fd-filter select {grid-row:2}
+  .fd-actions {column-gap:8px}
+  .fd-actions a {font-size:.78rem;padding:8px 5px;line-height:1.2}
+  .fd-actions.fd-reports {grid-template-columns:1fr}
+  .fd-panel,.fd .admin-card {padding:16px}
+}
+@media print {
+  .fd .no-print,.fd .desk nav {display:none!important}
+  .fd main.admin-content {margin:0;width:100%;padding:0}
+  .fd .desk .admin-card {overflow:visible;box-shadow:none}
+}
+
+.booking-content > * { flex-shrink: 0; min-width: 0; }
+.booking-content a.admin-btn { text-decoration: none; }
+.booking-content .admin-card { overflow-x: auto; }
+.booking-content #myTickets .admin-card { border: 0; box-shadow: none; padding: 0; }
+.booking-content #myTickets .admin-logout { width: auto; }
+.booking-content summary { cursor: pointer; font-size: .88rem; font-weight: 600; }
+.booking-content #walkinForm { margin-top: 20px; border-top: 1px solid var(--admin-border); padding-top: 16px; }
+.booking-content #walkinForm input[type="checkbox"] { width: auto; }
+.booking-content #walkinForm details { margin-bottom: 16px; }
+.booking-content #walkinForm details[open] summary { margin-bottom: 12px; }
+.booking-content #walkinForm .field { min-width: 0; }
+.booking-content #walkinForm :is(input,select) { min-width: 0; max-width: 100%; }
+.booking-content #walkinTotal { font-size: 1.05rem; }
+
+/* Ticket information spans the page until a departure is selected. */
+.fd:has(.booking-content) .fd-banner {background:#222932;padding:12px 0 80px}
+.fd:has(.booking-content) .fd-home,.fd-booking-crumb {display:inline-flex;gap:10px;align-items:center;font-size:.84rem;margin:4px 0 8px}
+.fd-booking-crumb::before {content:"›";margin-left:8px}
+.fd-booking-crumb a {color:#fff}
+.fd-booking-crumb a:nth-child(2) {color:#67dac6}
+.fd .booking-content {width:min(96%,1580px);font-size:14px}
+.fd-workspace {display:grid;grid-template-columns:minmax(0,2.15fr) minmax(330px,1fr);gap:clamp(16px,2vw,34px);align-items:start}
+.fd-workspace .walkin-map {grid-area:1/2}
+.fd-workspace .fd-ticket {grid-area:1/1}
+.fd .booking-content .admin-card {padding:clamp(16px,1.55vw,26px);border-radius:13px;box-shadow:0 12px 24px #19232e24,0 3px 6px #19232e10}
+.fd-ticket h2,.fd-workspace .walkin-map .admin-card-title {font-size:1.06rem;font-weight:600;letter-spacing:0;text-transform:none;margin:0;color:#222b32}
+.fd-ticket h2 {margin-bottom:22px}
+.fd-journey,.fd-payment {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px clamp(12px,1.6vw,26px)}
+.fd-ticket :is(.fd-journey,.fd-payment) label,.fd-ticket .field label {display:block;font:inherit;color:#252d33;letter-spacing:normal;text-transform:none;margin:0}
+.fd-ticket :is(input:not([type=radio],[type=checkbox]),select) {background:white;border:1px solid #c9ced5;border-radius:4px;padding:8px 10px;min-height:38px;font-size:14px;margin-top:5px;color:#242b33}
+.fd-ticket input[readonly] {background:#f8fafb}
+.fd-schedules {margin:18px 0 26px;overflow-x:auto}
+.fd .fd-schedules table {border-collapse:collapse;width:100%;font-size:13px}
+.fd .fd-schedules table th {background:#33363a;color:white;text-align:center;padding:5px 8px;letter-spacing:.025em;font-size:.78rem;text-transform:uppercase;border:0}
+.fd .fd-schedules table td {color:#252a33;padding:6px 10px;white-space:nowrap;border:1px solid #ced2d8}
+.fd-schedules tr[data-url],.fd-schedules label {cursor:pointer}
+.fd-schedules label {display:flex;align-items:center;gap:10px}
+.fd-schedules input[type=radio] {width:15px;height:15px;margin:0;accent-color:#1571dd}
+.fd-schedules td[colspan] {text-align:center;border:none!important}
+.fd-schedules small {display:block;color:#515b66;font-size:.77rem}
+.fd-schedules tr.is-current td {background:#eef0f3}
+.fd-schedules tr[data-url]:hover td {background:#e6f2ff}
+.fd-manifest {display:inline-block;background:#1778df;color:white;padding:4px 9px;border-radius:4px;margin-left:6px}
+.fd-manifest:hover {background:#075db8}
+.fd .fd-ticket #walkinForm {padding:0;margin:0;border:none}
+.fd-ticket h3.admin-card-title {background:#006990;color:white;letter-spacing:0;text-transform:none;font-size:.98rem;font-weight:600;padding:5px 10px;margin:0 0 8px}
+.fd-ticket .fd-reserve {display:grid;justify-items:start;gap:6px;cursor:pointer;width:fit-content}
+.fd #walkinForm #deskReservation {appearance:none;border:none;background:#9ca3aa;width:56px;height:26px;cursor:pointer;position:relative;border-radius:20px;display:block;padding:0;margin:0}
+#deskReservation::before {content:"";position:absolute;top:3px;left:3px;border-radius:50%;background:white;width:20px;height:20px}
+#deskReservation::after {content:"No";position:absolute;right:9px;top:4px;color:white;font-size:12px}
+.fd #walkinForm #deskReservation:checked {background:#007c68}
+#deskReservation:checked::before {left:33px}
+#deskReservation:checked::after {content:"Yes";left:8px;right:auto}
+.fd-ticket #walkinDetails {margin-top:16px}
+.fd-ticket .admin-row {gap:16px}
+.fd-ticket #walkinDetails > .admin-row-2b {grid-template-columns:repeat(2,minmax(0,1fr))}
+.fd-ticket .field {margin:0}
+.fd-ticket #deskPayment {border:0;padding:0;margin:0;min-width:0}
+.fd-ticket #deskPayment:disabled {opacity:.6}
+.fd-payment {grid-template-columns:repeat(3,minmax(0,1fr))}
+.fd-payment .fd-method {grid-row:2;grid-column:1/3}
+.fd-payment #walkinAmountField {grid-row:1;grid-column:3}
+.fd-payment #walkinReferenceField {grid-row:2;grid-column:3}
+.fd-ticket #walkinFareHint {display:none}
+.fd-ticket #walkinReserveBtn {background:#ec9300;color:#171818;border:none;text-align:center;margin:0;font-weight:600}
+.fd-ticket button:disabled {cursor:not-allowed;opacity:.55}
+.fd-workspace .seat-counts,.fd-workspace #seatInstructions {font-size:.8rem;color:#535d66;margin:6px 0}
+.fd-workspace .seatbus {max-width:none}
+.fd-workspace .seatbus-front {border-radius:1px;padding:3px 0}
+.fd-workspace .seatbus-front span {color:#272d34;font-size:.88rem}
+.fd-workspace .seatbus-rownums {margin-top:33px}
+.fd-workspace :is(.seatbus-rownums,.seatbus-grid) {gap:4px 6px}
+.fd-workspace .seatbus-seat {box-shadow:none;border:0;border-radius:4px;font-weight:500}
+.fd-workspace .seatbus-open {background:#e1e4e8;color:#242b32}
+.fd-workspace .seatbus-booked {background:#402f38;color:white}
+.fd-workspace .seatbus-reserved {background:#f39400;color:#1b2127}
+.fd-workspace .seatbus-locked {background:#c81781;color:white}
+.fd-workspace .seatbus-staff {background:#ef5800;color:white}
+.fd-workspace .seatbus-seat.seatbus-open:hover {background:#a2e8db}
+.fd-workspace .seatbus-legend {display:grid;gap:6px;margin-bottom:0}
+.fd-workspace .seatbus-dot {width:55px;height:21px;border:none;border-radius:3px}
+@media(max-width:950px) {
+  .fd-workspace {grid-template-columns:1fr;gap:14px}
+  .fd-workspace .fd-ticket {display:contents}
+  .fd-workspace .fd-ticket .fd-ticket-info {grid-row:1}
+  .fd-workspace .fd-ticket .fd-schedules {grid-row:2}
+  .fd-workspace .walkin-map {grid-area:3/1}
+  .fd-workspace .seatbus {max-width:430px;margin:auto}
+  .fd-workspace :is(.fd-ticket-info,.fd-schedules,#walkinForm,#lockSeatForm) {background:white;border-radius:10px;padding:14px;margin:0}
+  .fd .fd-workspace #walkinForm {padding:14px}
+  .fd-journey {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:540px) {
+  .fd .fd-schedules table td {padding:7px 5px;white-space:normal;font-size:12px}
+  .fd-schedules label {gap:4px;overflow-wrap:anywhere}
+  .fd-manifest {margin:5px 0 0;padding:4px}
+  .fd-payment,.fd-ticket #walkinDetails > .admin-row-2b {grid-template-columns:1fr}
+  .fd-payment :is(.fd-method,#walkinAmountField,#walkinReferenceField) {grid-area:auto}
+  .fd-payment .fd-method {order:2}
+  .fd-payment #walkinReferenceField {order:3}
+}
+
+.reports-tile-grid {display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.reports-tile {background:#333c4d;color:#e8ebf1;border:1px solid #4a5468;border-radius:8px;padding:18px 16px;font-weight:600;font-size:0.82rem;letter-spacing:.02em;text-decoration:none;display:flex;align-items:center;min-height:56px;transition:background .15s}
+.reports-tile:hover {background:#434d61}
+.reports-tile-soon {opacity:.55;cursor:not-allowed;flex-direction:column;align-items:flex-start;gap:4px}
+.reports-tile-soon small {font-weight:400;color:#aab2c0;font-size:0.7rem;text-transform:none;letter-spacing:0}
+@media (max-width:720px) {.reports-tile-grid {grid-template-columns:repeat(2,1fr)}}
+@media (max-width:480px) {.reports-tile-grid {grid-template-columns:1fr}}

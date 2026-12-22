@@ -2,7 +2,7 @@
 /** @var array $destinations */
 $destinations = $destinations ?? [];
 ?>
-<div class="grid-3" id="routeGrid">
+<div class="route-list" id="routeGrid">
   <?php foreach ($destinations as $destination): ?>
     <?= component('public/destinations/destination-card', ['destination' => $destination]) ?>
   <?php endforeach; ?>

@@ -65,7 +65,28 @@ if (!function_exists('csrf_verify')) {
 }
 
 if (!function_exists('generate_receipt_number')) {
+    // One continuous counter across every office, never reassigned — the
+    // first booking anywhere is BC01, the next (whichever office books it)
+    // is BC02, and so on, growing past two digits naturally once it passes 99.
     function generate_receipt_number(): string
+    {
+        $pdo = Database::connection();
+        $pdo->prepare(
+            "INSERT INTO settings (setting_key, setting_value) VALUES ('booking_sequence', '1')
+             ON DUPLICATE KEY UPDATE setting_value = CAST(setting_value AS UNSIGNED) + 1"
+        )->execute();
+        $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'booking_sequence'");
+        $stmt->execute();
+
+        return 'BC' . str_pad((string) $stmt->fetchColumn(), 2, '0', STR_PAD_LEFT);
+    }
+}
+
+if (!function_exists('generate_parcel_receipt_number')) {
+    // Parcels get their own receipt number, separate from the BC-prefixed
+    // passenger booking sequence above — a parcel receipt showing a "BC"
+    // code reads as a bus ticket, which it isn't.
+    function generate_parcel_receipt_number(): string
     {
         return 'AML-' . date('ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 5));
     }
@@ -80,8 +101,8 @@ if (!function_exists('generate_pnr')) {
 
 if (!function_exists('generate_parcel_code')) {
     // One continuous counter across every office, not per-office — the first
-    // parcel booked anywhere is PR00001, the next (whichever office books it)
-    // is PR00002, and so on.
+    // parcel booked anywhere is PR01, the next (whichever office books it)
+    // is PR02, and so on, growing past two digits naturally once it passes 99.
     function generate_parcel_code(): string
     {
         $pdo = Database::connection();
@@ -92,7 +113,7 @@ if (!function_exists('generate_parcel_code')) {
         $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'parcel_sequence'");
         $stmt->execute();
 
-        return 'PR' . str_pad((string) $stmt->fetchColumn(), 5, '0', STR_PAD_LEFT);
+        return 'PR' . str_pad((string) $stmt->fetchColumn(), 2, '0', STR_PAD_LEFT);
     }
 }
 
@@ -100,6 +121,21 @@ if (!function_exists('generate_group_token')) {
     function generate_group_token(): string
     {
         return bin2hex(random_bytes(12));
+    }
+}
+
+if (!function_exists('generate_waybill_number')) {
+    function generate_waybill_number(string $origin, string $destination): string
+    {
+        $pdo = Database::connection();
+        $pdo->prepare(
+            "INSERT INTO settings (setting_key, setting_value) VALUES ('waybill_sequence', '1')
+             ON DUPLICATE KEY UPDATE setting_value = CAST(setting_value AS UNSIGNED) + 1"
+        )->execute();
+        $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'waybill_sequence'");
+        $stmt->execute();
+        $abbr = static fn (string $name) => strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $name), 0, 3));
+        return $abbr($origin) . '-' . $abbr($destination) . '-' . $stmt->fetchColumn();
     }
 }
 
@@ -221,4 +257,15 @@ function office_options(array $offices, ?int $selected = null): string
         $html .= '</optgroup>';
     }
     return $html;
+}
+
+if (!function_exists('conductorBackTo')) {
+    // Conductor action forms carry a `return` field so a tick on an aggregate
+    // Passengers/Parcels page sends the conductor back there instead of the
+    // single-trip manifest. Only ever follows our own /admin/conductor/* pages.
+    function conductorBackTo(\App\Core\Request $request, string $default): string
+    {
+        $back = (string) $request->input('return', '');
+        return preg_match('~^/admin/conductor(?:/(?:passengers|parcels))?$~D', $back) ? $back : $default;
+    }
 }

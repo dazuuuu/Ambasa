@@ -32,7 +32,7 @@ $methodColors = ['cash' => '#16a7a7', 'mobile_money' => '#2f5bd7', 'card' => '#e
 <div class="dashboard-modern">
   <div class="dashboard-heading">
     <div>
-      <h1>Welcome back, <?= e($_SESSION['admin_name'] ?? 'Admin') ?></h1>
+      <h1>Welcome back, <?= e($adminName ?? $_SESSION['admin_name'] ?? 'Admin') ?></h1>
       <p>Here is what is happening with your bookings today.</p>
     </div>
   </div>
@@ -40,6 +40,19 @@ $methodColors = ['cash' => '#16a7a7', 'mobile_money' => '#2f5bd7', 'card' => '#e
   <?php if ($scoped): ?>
     <div class="dashboard-office-note">Showing activity for your office only.</div>
   <?php endif; ?>
+
+  <div class="dashboard-main-grid" style="margin-bottom:24px;">
+    <div class="dashboard-card">
+      <div class="dashboard-card-header"><h2>Total sales</h2></div>
+      <p style="margin:0 0 10px;">KSH <?= number_format($todayRevenue, 0) ?></p>
+      <canvas id="adminSalesChart" height="160"></canvas>
+    </div>
+    <div class="dashboard-card">
+      <div class="dashboard-card-header"><h2>Total expenses</h2></div>
+      <p style="margin:0 0 10px;">KSH <?= number_format($todayExpenses, 0) ?></p>
+      <canvas id="adminExpensesChart" height="160"></canvas>
+    </div>
+  </div>
 
   <div class="dashboard-stat-grid">
     <div class="dashboard-stat-card">
@@ -171,3 +184,19 @@ $methodColors = ['cash' => '#16a7a7', 'mobile_money' => '#2f5bd7', 'card' => '#e
     </div>
   </div>
 </div>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script>
+(function () {
+  const today = <?= json_encode(date('m-d')) ?>;
+  new Chart(document.getElementById('adminSalesChart'), {
+    type: 'bar',
+    data: { labels: [today], datasets: [{ label: 'Sales', data: [<?= (float) $todayRevenue ?>], backgroundColor: '#5cb85c' }] },
+    options: { plugins: { legend: { display: true } }, scales: { y: { beginAtZero: false } } },
+  });
+  new Chart(document.getElementById('adminExpensesChart'), {
+    type: 'bar',
+    data: { labels: [today], datasets: [{ label: 'Expenses', data: [<?= (float) $todayExpenses ?>], backgroundColor: '#e8a33d' }] },
+    options: { plugins: { legend: { display: true } }, scales: { y: { beginAtZero: false } } },
+  });
+})();
+</script>

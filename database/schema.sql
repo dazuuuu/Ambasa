@@ -11,12 +11,15 @@ CREATE TABLE IF NOT EXISTS admin_users (
     name VARCHAR(100) NOT NULL,
     -- Optional — sign-in and every credential reset go by SMS to `phone` now.
     email VARCHAR(150) NULL UNIQUE,
+    -- Stored sign-in name for the unified login page; NULL until a
+    -- superadmin manually generates one via "Reset login".
+    username VARCHAR(50) NULL UNIQUE,
     phone VARCHAR(20) NULL,
     phone_secondary VARCHAR(20) NULL,
     password_hash VARCHAR(255) NOT NULL,
-    -- Only set for Frontdesk accounts, who sign in with a PIN (texted to `phone`) at /staff/login
-    -- instead of a password. Managers and Admins keep using password_hash via /admin.
+    -- Frontdesk and conductors can keep their PIN alongside a chosen password.
     pin_hash VARCHAR(255) NULL,
+    staff_verified_at DATETIME NULL,
     -- One-time code texted during the forced first-login reset flow (any
     -- tier): must_change_password -> OTP -> new PIN/password.
     otp_hash VARCHAR(255) NULL,
@@ -38,6 +41,7 @@ CREATE TABLE IF NOT EXISTS admin_users (
     -- Comma-separated feature keys for a limited 'admin' account, e.g. "dashboard,routes,bookings".
     -- Ignored for 'superadmin', which always has every feature plus user management.
     permissions VARCHAR(255) NULL,
+    report_permissions TEXT NULL,
     printer_paper_size ENUM('thermal80', 'a4') NOT NULL DEFAULT 'thermal80',
     printer_auto_print TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -133,6 +137,9 @@ CREATE TABLE IF NOT EXISTS buses (
 CREATE TABLE IF NOT EXISTS trips (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     bus_id INT UNSIGNED NOT NULL,
+    -- Per-trip driver, auto-filled from the bus's default driver but
+    -- overridable when assigning it from the Manifest page.
+    driver_staff_id INT NULL,
     office_id INT NULL,
     arrival_office_id INT NULL,
     route_id INT NULL,
@@ -142,6 +149,9 @@ CREATE TABLE IF NOT EXISTS trips (
     departure_time TIME NOT NULL,
     price DECIMAL(8,2) NOT NULL,
     status ENUM('scheduled', 'departed', 'arrived', 'cancelled') NOT NULL DEFAULT 'scheduled',
+    -- Which channel this specific bus/trip is offered on — lets two buses on
+    -- the same route/date be restricted differently (default both).
+    visibility ENUM('both','online','office') NOT NULL DEFAULT 'both',
     -- Actual departure moment, ticked by Manager/Frontdesk at the origin office — distinct
     -- from departure_time, which is only the route's scheduled time-of-day.
     actual_departure_at DATETIME NULL,
@@ -150,6 +160,8 @@ CREATE TABLE IF NOT EXISTS trips (
     -- to staff explaining why.
     locked_seats VARCHAR(500) NULL,
     locked_seats_comment VARCHAR(255) NULL,
+    locked_seats_by INT NULL,
+    locked_seats_at DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (bus_id) REFERENCES buses(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -253,6 +265,18 @@ CREATE TABLE IF NOT EXISTS route_bus_rotation (
     FOREIGN KEY (bus_id) REFERENCES buses(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Lets a route show one or more office phone numbers to online customers on
+-- the manual Paybill payment page, so they can call to confirm their payment.
+CREATE TABLE IF NOT EXISTS route_phones (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    route_id INT NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    label VARCHAR(100) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (route_id) REFERENCES routes(id) ON DELETE CASCADE,
+    INDEX (route_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS trip_passengers (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     trip_id INT UNSIGNED NOT NULL,
@@ -296,6 +320,13 @@ CREATE TABLE IF NOT EXISTS trip_passengers (
     -- Same idea at the destination end.
     dropoff_point VARCHAR(100) NULL,
     boarded TINYINT(1) NOT NULL DEFAULT 0,
+    -- Conductor ticks this once the passenger has got off the bus at their stop.
+    alighted_at DATETIME NULL,
+    -- An online booking paid by manual Paybill (payment_method='manual') sits
+    -- pending until a frontdesk/manager/admin confirms the money landed and
+    -- approves it here.
+    approved_by INT UNSIGNED NULL,
+    approved_at DATETIME NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uniq_trip_seat (trip_id, seat_number),
     FOREIGN KEY (trip_id) REFERENCES trips(id),
@@ -325,6 +356,9 @@ CREATE TABLE IF NOT EXISTS parcels (
     origin_office_id INT NULL,
     destination_office_id INT NULL,
     trip_id INT UNSIGNED NULL,
+    group_token VARCHAR(64) NULL,
+    waybill_number VARCHAR(30) NULL,
+    delivered_at_office VARCHAR(100) NULL,
     driver_received_at TIMESTAMP NULL,
     driver_delivered_at TIMESTAMP NULL,
     origin VARCHAR(100) NOT NULL,
@@ -332,6 +366,9 @@ CREATE TABLE IF NOT EXISTS parcels (
     item_name VARCHAR(191) NOT NULL,
     packaging_type VARCHAR(100) NOT NULL,
     quantity INT UNSIGNED NOT NULL DEFAULT 1,
+    weight DECIMAL(8,2) NULL,
+    at_owners_risk TINYINT(1) NOT NULL DEFAULT 0,
+    description TEXT NULL,
     cost DECIMAL(10,2) NOT NULL,
     sender_name VARCHAR(150) NOT NULL,
     sender_id_number VARCHAR(30) NULL,
@@ -352,9 +389,42 @@ CREATE TABLE IF NOT EXISTS parcels (
     last_reprinted_by INT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     picked_up_at TIMESTAMP NULL,
+    picked_up_by INT UNSIGNED NULL,
+    -- Conductor confirms it's physically loaded on the bus, then that the
+    -- bus has arrived with it — a separate step from the office actually
+    -- receiving it (see received_by/received_at below).
+    conductor_loaded_at DATETIME NULL,
+    conductor_loaded_by INT UNSIGNED NULL,
+    conductor_arrived_at DATETIME NULL,
+    conductor_arrived_by INT UNSIGNED NULL,
     FOREIGN KEY (origin_office_id) REFERENCES offices(id),
     FOREIGN KEY (destination_office_id) REFERENCES offices(id),
-    FOREIGN KEY (trip_id) REFERENCES trips(id)
+    FOREIGN KEY (trip_id) REFERENCES trips(id),
+    INDEX parcels_group (group_token)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Saved price per item name, so staff can look up a standard price while
+-- booking a consignment instead of guessing every time.
+CREATE TABLE IF NOT EXISTS parcel_item_prices (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    item_name VARCHAR(191) NOT NULL UNIQUE,
+    price DECIMAL(10,2) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Lets a frontdesk/conductor account record that they handed cash on hand
+-- over to a manager/admin/superadmin, for the My Sales "Cash Forward" feature.
+CREATE TABLE IF NOT EXISTS cash_forwards (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    from_user INT UNSIGNED NOT NULL,
+    to_user INT UNSIGNED NOT NULL,
+    forward_date DATE NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    comment VARCHAR(255) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (from_user) REFERENCES admin_users(id),
+    FOREIGN KEY (to_user) REFERENCES admin_users(id),
+    INDEX cash_forwards_from_date (from_user, forward_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Simple key/value store for sitewide toggles — starts with the online

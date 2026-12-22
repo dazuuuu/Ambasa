@@ -78,6 +78,13 @@ class Sms
         return $ok;
     }
 
+    public static function localMobile(string $phone): string
+    {
+        $phone = trim($phone);
+        $digits = preg_replace('/[\s()-]/', '', $phone);
+        return preg_match('/^7[0-9]{8}$/D', $digits) ? '0'.$digits : $phone;
+    }
+
     /** Taifa Mobile accepts 07xx/01xx/254xxx — normalize to 254xxxxxxxxx since that's what it returns anyway. */
     public static function normalizePhone(string $phone): string
     {

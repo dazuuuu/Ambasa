@@ -376,29 +376,25 @@ img { max-width: 100%; display: block; }
 .feature-card p { color: var(--color-ink-soft); font-size: 0.9rem; margin: 0 0 12px; }
 .feature-card a { color: var(--color-accent); font-weight: 700; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
 
-/* Route / ticket cards (destinations) */
-.route-card {
+/* Route / ticket rows (destinations) — a plain list, no stock bus photos */
+.route-list { display: flex; flex-direction: column; gap: 10px; }
+
+.route-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
   background: #fff;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  transition: transform 0.2s ease;
+  padding: 16px 20px;
 }
-.route-card:hover { transform: translateY(-6px); }
-
-.route-card .photo {
-  height: 200px;
-  border-radius: 14px;
-  margin: 10px 10px 0;
-  background: url('../img/bus-hero.jpg') center / cover no-repeat;
-  position: relative;
-}
-
-.route-card .body { padding: 18px 18px 20px; }
-.route-card .route-from { font-size: 0.82rem; color: var(--color-ink-soft); margin-bottom: 4px; }
-.route-card .route-from strong { color: var(--color-ink); font-weight: 800; }
-.route-card .route-price { font-size: 0.9rem; margin-bottom: 16px; }
-.route-card .route-price strong { color: var(--color-accent); }
+.route-row-main { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+.route-from { font-size: 0.95rem; color: var(--color-ink-soft); }
+.route-from strong { color: var(--color-ink); font-weight: 800; }
+.route-price { font-size: 0.9rem; }
+.route-price strong { color: var(--color-accent); }
 
 /* Vehicle park gallery */
 .gallery-head {
@@ -565,13 +561,9 @@ img { max-width: 100%; display: block; }
   .quote-wrap { margin-top: 0; }
 
   /* Two-up cards need smaller internals to stay comfortable at phone widths. */
-  .route-card .photo,
   .feature-card .photo,
   .team-card .photo { height: 110px; }
-  .route-card .body { padding: 16px 12px 14px; }
-  .route-card .route { font-size: 0.8rem; margin-bottom: 4px; }
-  .route-card .meta { font-size: 0.7rem; flex-direction: column; align-items: flex-start; gap: 4px; }
-  .route-card .price { font-size: 0.68rem; padding: 6px 10px; right: 10px; bottom: -11px; }
+  .route-row { padding: 14px 16px; }
   .feature-card h3 { font-size: 0.85rem; }
   .feature-card p { font-size: 0.78rem; }
   .team-card h3 { font-size: 0.8rem; }
@@ -658,6 +650,29 @@ body.is-loading { overflow: hidden; }
 .bk-hero { padding: 68px 0 70px; background: linear-gradient(170deg, #e9f7f5 0%, #f6fbfa 55%, #ffffff 100%); }
 .bk-wrap { padding: 70px 0 90px; }
 .bk-narrow .container { max-width: 620px; }
+
+/* Booking information — matches the staff New Booking screen's layout */
+.bk-journey {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 20px;
+  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: 20px;
+  margin: 20px 0 26px;
+}
+.bk-journey label { display: block; font-size: 0.82rem; color: var(--color-ink-soft); }
+.bk-journey select, .bk-journey input { width: 100%; margin-top: 6px; }
+.bk-schedules { overflow-x: auto; margin-bottom: 40px; }
+.bk-schedules table { border-collapse: collapse; width: 100%; font-size: 0.9rem; background: #fff; }
+.bk-schedules th { background: #262f3a; color: #fff; text-align: left; padding: 10px 12px; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.bk-schedules td { padding: 12px; border: 1px solid var(--color-border); vertical-align: middle; }
+.bk-schedules small { display: block; color: var(--color-ink-soft); font-size: 0.78rem; margin-top: 2px; }
+.bk-schedules td[colspan] { text-align: center; }
+@media (max-width: 720px) {
+  .bk-journey { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .bk-search-form {
   display: flex;

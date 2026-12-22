@@ -18,7 +18,7 @@ $query = e(http_build_query(compact('from','to')));
   <h2><?= e($location['title']) ?></h2>
   <strong><?= e(reset($location['offices'])) ?></strong>
 <?php endforeach; ?>
-<p><?= e($_SESSION['admin_name']) ?> · <?= e($from) ?> – <?= e($to) ?></p>
+<p><?= e($adminName ?? $_SESSION['admin_name']) ?> · <?= e($from) ?> – <?= e($to) ?></p>
 <section class="admin-card">
   <h2>My parcels</h2>
   <div class="desk-values">

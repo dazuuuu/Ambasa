@@ -30,13 +30,17 @@ final class ManagementAccount
     {
         if (!in_array($type,self::TYPES,true)) throw new DomainException('Choose an account type.');
         [$name,$email,$phone]=self::contact($input['name']??'',$input['email']??'',$input['phone']??'');
+        foreach (['id_number','id_document_path','passport_path'] as $key) {
+            if (empty(trim($input[$key] ?? ''))) throw new DomainException('ID number, ID document and passport are required.');
+        }
         $temporary=bin2hex(random_bytes(9));
         $role=$type==='superadmin' ? 'superadmin' : 'admin';
         $permissions=$type==='superadmin' ? null : 'dashboard,analytics,reports,customers,mark_departed';
         try {
             $db->prepare('INSERT INTO admin_users
-                (name,email,phone,password_hash,must_change_password,role,account_type,permissions)
-                VALUES (?,?,?,?,1,?,?,?)')->execute([$name,$email,$phone,password_hash($temporary,PASSWORD_BCRYPT),$role,$type,$permissions]);
+                (name,email,phone,id_number,id_document_path,passport_path,password_hash,must_change_password,role,account_type,permissions)
+                VALUES (?,?,?,?,?,?,?,1,?,?,?)')->execute([$name,$email,$phone,$input['id_number'],
+                    $input['id_document_path'],$input['passport_path'],password_hash($temporary,PASSWORD_BCRYPT),$role,$type,$permissions]);
         } catch (PDOException $e) {
             if (($e->errorInfo[1]??null)!==1062) throw $e;
             throw new DomainException('That login email already has an account.');

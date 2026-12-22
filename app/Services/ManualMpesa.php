@@ -15,4 +15,15 @@ final class ManualMpesa
         }
         return $ref;
     }
+
+    // Which M-Pesa channel the payment came through — Paybill or an
+    // Mpesa Agent — recorded alongside the reference for reporting.
+    public static function mode(array $data): string
+    {
+        $mode = $data['mpesa_mode'] ?? '';
+        if (!in_array($mode, ['paybill', 'agent'], true)) {
+            throw new \DomainException('Choose whether this was Mpesa Paybill or Mpesa Agent.');
+        }
+        return $mode;
+    }
 }

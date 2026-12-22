@@ -1,5 +1,13 @@
 <fieldset id="manualMpesa" disabled style="display:none;border:0;padding:0;min-width:0">
   <div class="field">
+    <label for="mpesaMode">Mpesa mode</label>
+    <select id="mpesaMode" name="mpesa_mode" required>
+      <option value="">Select mode</option>
+      <option value="paybill">Mpesa Paybill</option>
+      <option value="agent">Mpesa Agent</option>
+    </select>
+  </div>
+  <div class="field">
     <label for="mpesaReference">M-Pesa payer name or transaction code</label>
     <input type="text" id="mpesaReference" name="mpesa_reference" required maxlength="60"
            autocomplete="off" value="<?= e(is_string($reference ?? null) ? $reference : '') ?>">

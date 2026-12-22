@@ -18,9 +18,12 @@
   margin-top: 12px;
 }
 .seat-map-actions .admin-card-title { margin: 0; }
-.seat-map-actions .admin-btn:disabled { opacity: .55; cursor: not-allowed; }
-#lockSeatForm[hidden], #walkinForm[hidden] { display: none; }
-#lockSeatForm .field { display: block; max-width: 440px; margin-bottom: 12px; }
+.seat-map-actions button:disabled { opacity: .55; cursor: not-allowed; }
+#walkinForm[hidden] { display: none; }
+.seat-lock-panel { max-width: 440px; margin-top: 10px; }
+.seat-lock-panel .field { display: block; margin-bottom: 10px; }
+.seat-lock-btn { background: #d7263d; color: white; border: none; }
+.seat-lock-btn:disabled { opacity: .5; cursor: not-allowed; }
 .seatbus { width: 100%; min-width: 0; max-width: 440px; }
 .seatbus-legend {
   display: flex;
@@ -128,6 +131,29 @@
 .seatbus-seat.seatbus-selected.seatbus-vip { box-shadow: 0 0 0 2px #f59e0b, 0 0 0 4px rgba(181,69,31,0.3); }
 
 .seatbus-seat:disabled { opacity: 1; }
+
+/* Switch Seat page: same bus diagram, but tall enough to show the
+   passenger's name on the seat itself (not just on hover), and draggable. */
+.switchseat-grid { max-width: none; }
+.switchseat-grid .seatbus-rownums { margin-top: 48px; }
+.switchseat-grid .seatbus-rownums span,
+.switchseat-grid .seatbus-grid { grid-auto-rows: 54px; }
+.switchseat-grid .seatbus-seat {
+  height: 54px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px;
+  line-height: 1.1;
+}
+.switchseat-grid .seatbus-seat .seatbus-seat-label { font-size: 0.76rem; font-weight: 700; }
+.switchseat-grid .seatbus-seat .switchseat-name {
+  font-size: 0.66rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; opacity: 0.95;
+}
+.switchseat-grid .seatbus-seat.seatbus-open { cursor: default; }
+.switchseat-grid .seatbus-seat.switchseat-movable { cursor: grab; }
+.switchseat-grid .seatbus-seat.switchseat-droptarget { outline: 2px dashed #2b8fe0; outline-offset: -2px; }
+.switchseat-grid .seatbus-seat.switchseat-dragging { opacity: 0.35; }
 
 @media (max-width: 640px) {
   .seatbus-seat { height: 32px; font-size: 0.74rem; }

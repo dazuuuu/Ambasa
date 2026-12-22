@@ -1,6 +1,8 @@
 <?php
 use App\Core\Database;
 use App\Core\View;
+use App\Policies\Frontdesk;
+use App\Services\StaffLogin;
 
 $profilePage = function ($request) use ($requireAdmin) {
     $requireAdmin();
@@ -60,3 +62,48 @@ $router->get('/admin/profile/photo',function () use ($requireAdmin) {
     header('X-Content-Type-Options: nosniff');
     ambasa_serve_photo(basename((string)$q->fetchColumn()));
 });
+
+$staffCredentials = function ($request) use ($requireAdmin) {
+    $requireAdmin();
+    if (!Frontdesk::active() || !empty($_SESSION['preview_original'])) {
+        http_response_code(403);
+        exit('Only staff can change their own login details.');
+    }
+
+    $render = static fn(?string $error) => View::render('admin/credentials', [
+        'adminName' => $_SESSION['admin_name'], 'pageTitle' => 'Password & PIN',
+        'activeNav' => 'credentials', 'error' => $error,
+    ], 'admin');
+    if (!$request->isPost()) return $render(null);
+    $body = $request->body;
+    if (!csrf_verify($body['_token'] ?? null)) return $render('Session expired. Please try again.');
+
+    $db = Database::connection();
+    $query = $db->prepare('SELECT id,pin_hash,password_hash FROM admin_users
+        WHERE id=? AND must_change_password=0 AND ' . StaffLogin::ELIGIBLE);
+    $query->execute([$_SESSION['admin_id']]);
+    $account = $query->fetch();
+    if (!$account || !is_string($body['current'] ?? null) || !StaffLogin::accepts($account, $body['current'])) {
+        return $render('Check your current password or PIN.');
+    }
+
+    $pin = ($body['kind'] ?? '') === 'pin';
+    $secret = is_string($body['secret'] ?? null) ? $body['secret'] : '';
+    if ($pin && !preg_match('/^[0-9]{6}$/D', $secret)) return $render('Enter exactly six digits.');
+    if (!$pin && (mb_strlen($secret) < 8 || strlen($secret) > 72 || str_contains($secret, "\0"))) {
+        return $render('Choose a password of at least 8 characters and up to 72 bytes.');
+    }
+    if ($secret !== ($body['confirmation'] ?? null)) return $render('The new entries do not match.');
+
+    $field = $pin ? 'pin_hash' : 'password_hash';
+    $update = $db->prepare("UPDATE admin_users SET $field=? WHERE id=? AND must_change_password=0
+        AND pin_hash=? AND password_hash=? AND " . StaffLogin::ELIGIBLE);
+    $update->execute([password_hash($secret, PASSWORD_BCRYPT), $account['id'], $account['pin_hash'], $account['password_hash']]);
+    if (!$update->rowCount()) return $render('Login details changed. Sign in again.');
+    session_regenerate_id(true);
+    $_SESSION['credential_notice'] = $pin ? 'PIN updated. Your password still works.' : 'Password updated. Your PIN still works.';
+    header('Location: /admin/credentials', true, 303);
+    exit;
+};
+$router->get('/admin/credentials', $staffCredentials);
+$router->post('/admin/credentials', $staffCredentials);

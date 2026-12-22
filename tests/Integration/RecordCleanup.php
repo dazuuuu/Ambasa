@@ -8,13 +8,15 @@ function checkCleanup(bool $ok): void {
     if (!$ok) throw new RuntimeException('Check failed on line '.debug_backtrace()[0]['line']);
 }
 foreach (ManagementAccount::TYPES as $type) {
-    $input=['name'=>'Test','email'=>"$type@example.org",'phone'=>'0712345678'];
+    $input=['name'=>'Test','email'=>"$type@example.org",'phone'=>'0712345678',
+        'id_number'=>'12345678','id_document_path'=>'id.pdf','passport_path'=>'passport.jpg'];
     $sent=ManagementAccount::create($db,$type,$input,function($phone,$message) use (&$sms) {
         checkCleanup($phone==='254712345678');
         $sms=$message;
         return true;
     });
     $user=$db->query("SELECT * FROM admin_users WHERE account_type='$type'")->fetch();
+    checkCleanup($user['id_number']==='12345678' && $user['id_document_path']==='id.pdf' && $user['passport_path']==='passport.jpg');
     preg_match('/password ([a-f0-9]{18})/',$sms,$m);
     checkCleanup($sent && password_verify($m[1],$user['password_hash']) && $user['must_change_password'] && !$user['pin_hash']);
     checkCleanup(($user['role']==='superadmin')===($type==='superadmin') && str_contains($sms,'/admin/superadmin')===($type==='superadmin'));

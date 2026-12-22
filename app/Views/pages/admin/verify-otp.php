@@ -3,7 +3,7 @@
 $error = $error ?? null;
 ?>
 <div class="admin-auth-logo">
-  <img src="/assets/img/logo-ambasa-liner.png" alt="Ambasa Liner">
+  <img src="/assets/img/logo-ambasa-liner.png?v=<?= asset_version('img/logo-ambasa-liner.png') ?>" alt="Ambasa Liner">
 </div>
 
 <div class="admin-auth-card">

@@ -1,9 +1,7 @@
 <?php
-/** @var bool $bookingEnabled, array $fromOptions, array $toOptions, array $segments */
+/** @var bool $bookingEnabled, string $date, array $schedule */
 $bookingEnabled = $bookingEnabled ?? true;
-$fromOptions = $fromOptions ?? [];
-$toOptions = $toOptions ?? [];
-$segments = $segments ?? [];
+$schedule = $schedule ?? ['pickups' => [], 'pickup' => '', 'destinations' => [], 'dropoff' => '', 'runs' => []];
 ?>
 <?php if (!$bookingEnabled): ?>
 <div class="bk-hero">
@@ -18,52 +16,79 @@ $segments = $segments ?? [];
   </div>
 </div>
 <?php else: ?>
-<div class="bk-hero">
+<div class="bk-wrap">
   <div class="container">
-    <div class="section-head center reveal">
+    <div class="section-head reveal">
       <span class="eyebrow">Tickets</span>
-      <h2>Book Your Seat</h2>
-      <p>Choose your route and travel date to see available buses.</p>
+      <h2>Booking information</h2>
     </div>
 
-    <form method="get" action="/book/results" class="bk-search-form reveal" data-reveal-delay="120">
-      <div class="bk-field">
-        <label>From</label>
-        <select name="from" id="bkFrom">
-          <?php foreach ($fromOptions as $from): ?>
-            <option value="<?= e($from) ?>"><?= e($from) ?></option>
+    <?php if (isset($_GET['unavailable'])): ?>
+      <p role="alert" class="bk-error">That departure is unavailable for this journey. Choose another departure.</p>
+    <?php endif; ?>
+
+    <form id="bkJourney" class="bk-journey" action="/book/results" method="get">
+      <label>Travel date
+        <input type="date" name="date" value="<?= e($date) ?>" min="<?= date('Y-m-d') ?>" required>
+      </label>
+      <label>Pickup point
+        <select name="pickup" <?= !$schedule['pickups'] ? 'disabled' : '' ?>>
+          <?php foreach ($schedule['pickups'] as $key => $name): ?>
+            <option value="<?= e((string) $key) ?>" <?= $schedule['pickup'] === $key ? 'selected' : '' ?>><?= e(mb_strtoupper($name)) ?></option>
           <?php endforeach; ?>
         </select>
-      </div>
-      <div class="bk-field">
-        <label>To</label>
-        <select name="to" id="bkTo">
-          <?php foreach ($toOptions as $to): ?>
-            <option value="<?= e($to) ?>"><?= e($to) ?></option>
+      </label>
+      <label>Drop off point
+        <select name="dropoff" <?= !$schedule['destinations'] ? 'disabled' : '' ?>>
+          <option value="">Select drop off point</option>
+          <?php foreach ($schedule['destinations'] as $key => $point): ?>
+            <option value="<?= e((string) $key) ?>" <?= $schedule['dropoff'] === $key ? 'selected' : '' ?>><?= e(mb_strtoupper($point['name'])) ?></option>
           <?php endforeach; ?>
         </select>
-      </div>
-      <div class="bk-field">
-        <label>Travel date</label>
-        <input type="date" name="date" value="<?= e(date('Y-m-d')) ?>" min="<?= e(date('Y-m-d')) ?>" required>
-      </div>
-      <button type="submit" class="btn btn-accent">Search Buses</button>
+      </label>
+      <label>Currency
+        <select aria-label="Currency"><option>Kenyan Shilling</option></select>
+      </label>
+      <noscript><button type="submit" class="btn btn-accent">Show schedules</button></noscript>
     </form>
+
+    <div class="bk-schedules">
+      <table aria-label="Available buses">
+        <thead><tr><th>Bus type</th><th>Schedule</th><th>Available seats</th></tr></thead>
+        <tbody>
+          <?php if (!$schedule['runs']): ?>
+            <tr><td colspan="3">No schedules available. <?= $schedule['destinations'] ? 'Select a drop off point.' : 'Try another travel date.' ?></td></tr>
+          <?php endif; ?>
+          <?php foreach ($schedule['runs'] as $run): ?>
+            <?php
+              $seatQuery = http_build_query(['pickup_key' => $run['start'], 'fare_destination' => $run['end']]);
+            ?>
+            <tr>
+              <td><?= e(mb_strtoupper($run['route'])) ?></td>
+              <td><?= e(date('h:i A', strtotime($run['time']))) ?><br><small>KES <?= \App\Services\RouteStops::formatFare($run['fare']) ?></small></td>
+              <td>
+                <?= (int) $run['available'] ?> seats available
+                <?php if ((int) $run['available'] > 0): ?>
+                  <a href="/book/<?= (int) $run['id'] ?>/seats?<?= e($seatQuery) ?>" class="btn btn-accent" style="margin-left:10px;">Select Seat</a>
+                <?php else: ?>
+                  <button class="btn" disabled style="margin-left:10px; background:var(--color-border); color:var(--color-ink-soft);">Fully Booked</button>
+                <?php endif; ?>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
 <script>
-window.ambasaBookingSegments = <?= json_encode($segments, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
-document.getElementById('bkFrom').addEventListener('change', function () {
-  var from = this.value;
-  var to = document.getElementById('bkTo');
-  var valid = window.ambasaBookingSegments.filter(function (segment) {
-    return segment.from === from;
-  }).map(function (segment) { return segment.to; });
-  var unique = Array.from(new Set(valid));
-  to.innerHTML = unique.map(function (name) {
-    return '<option value="' + name.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '">' + name.replace(/&/g, '&amp;') + '</option>';
-  }).join('');
-});
+(() => {
+  const form = document.getElementById('bkJourney');
+  const {date, pickup, dropoff} = form.elements;
+  date.onchange = () => { if (date.checkValidity()) form.requestSubmit(); };
+  pickup.onchange = () => { dropoff.value = ''; form.requestSubmit(); };
+  dropoff.onchange = () => form.requestSubmit();
+})();
 </script>
 <?php endif; ?>

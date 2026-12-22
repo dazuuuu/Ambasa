@@ -11,7 +11,7 @@ $copy = $isSuper
     : 'Enter your credentials to access your account.';
 ?>
 <div class="admin-auth-logo">
-  <img src="/assets/img/logo-ambasa-liner.png" alt="Ambasa Liner">
+  <img src="/assets/img/logo-ambasa-liner.png?v=<?= asset_version('img/logo-ambasa-liner.png') ?>" alt="Ambasa Liner">
 </div>
 
 <div class="admin-auth-card">
@@ -30,17 +30,15 @@ $copy = $isSuper
     </div>
     <div class="field">
       <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      <input type="password" id="password" name="password" placeholder="Enter your password" required>
+      <input type="password" data-reveal id="password" name="password" placeholder="Enter your password" required>
     </div>
     <button type="submit" class="admin-btn">Sign In</button>
   </form>
+  <p style="text-align:center; margin-top:14px;"><a href="/staff/forgot">Forgot password?</a></p>
 </div>
 
+<?php if (!$isSuper): ?>
 <div class="admin-auth-footer">
-  <?php if ($isSuper): ?>
-    <a href="/admin">Staff sign in</a>
-  <?php else: ?>
-    Superadmin? <a href="/admin/superadmin">Sign in here</a><br>
-    Frontdesk? <a href="/staff/login">Sign in with your PIN</a>
-  <?php endif; ?>
+  <a href="/staff/login">Staff sign in</a>
 </div>
+<?php endif; ?>

@@ -15,8 +15,8 @@ final class RecordCleanup
         'reports'=>['All current reports','RESET REPORTS','Permanently clear source tickets, reservations, sales, expenses, handovers and transfers. Restart trip and parcel reports. Preserve schedules, parcel deliveries, contacts and staff totals.'],
     ];
 
-    public const TICKETS = '(SELECT id,trip_id,created_by,created_at,channel,payment_method,payment_status,amount,amount_paid,1 is_current
-        FROM trip_passengers UNION ALL SELECT id,trip_id,created_by,created_at,channel,payment_method,payment_status,amount,amount_paid,0 FROM retained_ticket_sales)';
+    public const TICKETS = '(SELECT id,trip_id,created_by,created_at,channel,payment_method,payment_status,amount,amount_paid,mpesa_mode,1 is_current
+        FROM trip_passengers UNION ALL SELECT id,trip_id,created_by,created_at,channel,payment_method,payment_status,amount,amount_paid,mpesa_mode,0 FROM retained_ticket_sales)';
 
     public static function staffHistory(PDO $db, array &$rows): void
     {
@@ -111,7 +111,7 @@ final class RecordCleanup
             GROUP BY created_by,DATE(created_at)");
         if ($keepMoney) {
             $db->exec("INSERT INTO retained_ticket_sales
-                SELECT id,trip_id,created_by,created_at,channel,payment_method,payment_status,amount,amount_paid
+                SELECT id,trip_id,created_by,created_at,channel,payment_method,payment_status,amount,amount_paid,mpesa_mode
                 FROM trip_passengers WHERE payment_status!='failed'");
             $db->exec("INSERT INTO staff_report_totals SELECT transferred_by,DATE(created_at),'transfers','',COUNT(*),0
                 FROM seat_transfers GROUP BY transferred_by,DATE(created_at)");

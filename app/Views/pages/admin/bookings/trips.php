@@ -8,15 +8,12 @@ $hasOwnOffice = $hasOwnOffice ?? false;
 ?>
 <div class="admin-card" style="margin-bottom:20px;">
   <div class="admin-card-title" style="margin-bottom:12px;">Jump to a date</div>
-  <p style="color:var(--admin-text-soft); font-size:0.84rem; margin:0 0 12px;">
-    This page shows today's trips by default — the ones actually travelling today. Pick a different date to
-    see (and generate, if it isn't there yet) which bus is scheduled for each route that day.
-  </p>
   <form method="get" action="/admin/bookings" style="display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
     <div class="field" style="margin:0;">
-      <label>Date</label>
-      <input type="date" name="date" value="<?= e($browseDate) ?>" min="<?= e(date('Y-m-d')) ?>">
+      <label for="travelDate">Date</label>
+      <input id="travelDate" type="date" name="date" value="<?= e($browseDate) ?>" min="<?= e(date('Y-m-d')) ?>">
     </div>
+    <?php if (!$showAll): ?><input type="hidden" name="all" value="0"><?php endif; ?>
     <button type="submit" class="admin-btn">View trips on this date</button>
     <?php if (!$isToday): ?>
       <a href="/admin/bookings" class="admin-logout" style="width:auto; padding:10px 16px; text-decoration:none;">Back to today</a>
@@ -37,19 +34,18 @@ $hasOwnOffice = $hasOwnOffice ?? false;
   <?php if ($hasOwnOffice): ?>
     <p style="font-size:0.84rem; margin:0 0 16px;">
       <?php if ($showAll): ?>
-        Showing every office's trips — you can book or reserve a seat on any route for a customer, and it'll show up at that route's own office too.
-        <a href="?<?= http_build_query(array_filter(['date' => $isToday ? null : $browseDate, 'all' => '0'])) ?>">Show only my office's trips</a>
+        Showing all offices.
+        <a href="?<?= http_build_query(array_filter(['date' => $isToday ? null : $browseDate, 'all' => '0'], fn($v) => $v !== null)) ?>">Show only my office's trips</a>
       <?php else: ?>
         Showing only your office's trips.
         <a href="?<?= http_build_query(array_filter(['date' => $isToday ? null : $browseDate])) ?>">Show every office's trips</a>
-        — to book a seat on another route for someone (e.g. a return leg from another town).
       <?php endif; ?>
     </p>
   <?php endif; ?>
 
   <?php if (empty($trips)): ?>
     <p style="color:var(--admin-text-soft); font-size:0.88rem;">
-      No trips travelling on this date yet. Click "Schedule Trip" to add one, or check the Routes page.
+      No trips available on this date. Try another date.
     </p>
   <?php else: ?>
     <table style="width:100%; border-collapse:collapse;">

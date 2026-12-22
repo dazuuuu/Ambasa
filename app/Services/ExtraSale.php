@@ -15,6 +15,9 @@ final class ExtraSale
         $seller = (int) ($session['admin_id'] ?? 0);
         $role = $session['admin_account_type'] ?? '';
         $type = (string) ($data['category'] ?? '');
+        if ($role === 'frontdesk' && $type !== 'luggage') {
+            throw new DomainException('Frontdesk can only add luggage to a paid ticket.');
+        }
         $amount = (string) ($data['amount'] ?? '');
         $method = (string) ($data['method'] ?? '');
         $ref = $method === 'mpesa' ? strtoupper(trim((string) ($data['reference'] ?? ''))) : null;

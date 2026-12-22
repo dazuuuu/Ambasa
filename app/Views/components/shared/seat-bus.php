@@ -11,19 +11,26 @@
  * @var array $selected        Seat numbers currently selected (interactive mode).
  * @var bool  $interactive     Clickable seats (public booking) vs read-only (admin view).
  * @var string $legend         'top' or 'bottom'.
+ * @var array $seatInfo        Optional: seat number => ['name'=>..,'detail'=>..] to show
+ *                              who holds a booked/reserved seat, so staff can verify it.
  */
 $layout = $layout ?? ['rows' => 0, 'cols' => 0, 'seats' => []];
 $booked = $booked ?? [];
 $reserved = $reserved ?? [];
 $locked = $locked ?? [];
+$seatInfo = $seatInfo ?? [];
 $selected = $selected ?? [];
 $interactive = $interactive ?? false;
+$lockToggle = $lockToggle ?? false;
 $legend = $legend ?? 'bottom';
-$legendMarkup = '<span><i class="seatbus-dot seatbus-booked"></i> Booked</span>'
+$legendMarkup = '<span><i class="seatbus-dot seatbus-booked"></i> '.(!empty($deskLegend) ? 'Already Booked' : 'Booked').'</span>'
     . '<span><i class="seatbus-dot seatbus-reserved"></i> Reserved</span>'
     . ($interactive ? '<span><i class="seatbus-dot seatbus-selected"></i> Selected seat</span>' : '')
-    . '<span><i class="seatbus-dot seatbus-locked"></i> Locked</span>'
-    . '<span><i class="seatbus-dot seatbus-open"></i> Open</span>';
+    . '<span><i class="seatbus-dot seatbus-locked"></i> '.(!empty($deskLegend) ? 'Locked seat' : 'Locked').'</span>'
+    . '<span><i class="seatbus-dot seatbus-open"></i> '.(!empty($deskLegend) ? 'Normal' : 'Open').'</span>';
+if (!empty($deskLegend) && array_filter($layout['seats'], fn($seat) => !empty($seat['staff']))) {
+    $legendMarkup .= '<span><i class="seatbus-dot seatbus-staff"></i> Staff only</span>';
+}
 $rowCount = (int) $layout['rows'];
 ?>
 <div class="seatbus">
@@ -56,13 +63,16 @@ $rowCount = (int) $layout['rows'];
           $isSelected = in_array($num, $selected, true);
           $status = $isStaff ? 'seatbus-staff' : ($isSelected ? 'seatbus-selected' : ($isBooked ? 'seatbus-booked' : ($isLocked ? 'seatbus-locked' : ($isReserved ? 'seatbus-reserved' : 'seatbus-open'))));
           $isVip = !empty($seat['vip']);
+          $info = $seatInfo[$num] ?? null;
+          $title = $isStaff ? 'Staff only' : (($isBooked || $isReserved) && $info ? $info['name'].($info['detail'] ? ' · '.$info['detail'] : '') : '');
         ?>
           <button type="button"
                   class="seatbus-seat <?= $status ?> <?= $isVip ? 'seatbus-vip' : '' ?> <?= ($interactive && !$isStaff) ? 'js-seatbus-seat' : '' ?>"
                   style="grid-column:<?= $seat['col'] + 1 ?>; grid-row:<?= $seat['row'] + 1 ?>;"
-                  aria-label="<?= e($seat['label'].' · '.ucfirst(substr($status, 8))) ?>"
-                  <?php if ($isStaff): ?>title="Staff only"<?php else: ?>data-seat="<?= $num ?>"<?php endif; ?>
-                  <?= ($isStaff || !$interactive || $isTaken) ? 'disabled' : '' ?>>
+                  aria-label="<?= e($seat['label'].' · '.ucfirst(substr($status, 8)).($title ? ' · '.$title : '')) ?>"
+                  <?php if ($title !== ''): ?>title="<?= e($title) ?>"<?php endif; ?>
+                  <?php if (!$isStaff): ?>data-seat="<?= $num ?>"<?php endif; ?>
+                  <?= ($isStaff || !$interactive || $isBooked || $isReserved || ($isLocked && !$lockToggle)) ? 'disabled' : '' ?>>
             <span class="seatbus-seat-label"><?= e($seat['label']) ?></span>
           </button>
         <?php endforeach; ?>
@@ -73,6 +83,7 @@ $rowCount = (int) $layout['rows'];
 
   <?php if ($legend === 'bottom'): ?>
     <div style="margin-top:8px;">
+      <?php if (!empty($deskLegend)): ?><strong>Seat type color representation</strong><?php endif; ?>
       <div class="seatbus-legend"><?= $legendMarkup ?></div>
     </div>
   <?php endif; ?>
