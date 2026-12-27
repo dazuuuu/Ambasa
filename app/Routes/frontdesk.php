@@ -60,15 +60,102 @@ $personalSales = function ($request) use ($requireAdmin) {
             http_response_code(403);
             exit('You do not have access to this report.');
         }
-        $officeId = (int) ($_SESSION['admin_office_id'] ?? 0);
+        // Only list offices that actually have trips recorded against them —
+        // the full offices catalog includes entries nobody has ever scheduled
+        // a bus from, which would just be dead options in this dropdown.
+        $offices = $db->query(
+            'SELECT DISTINCT o.id, o.name FROM trips t JOIN offices o ON o.id = t.office_id ORDER BY o.name'
+        )->fetchAll();
+        $officeId = (int) $request->input('office_id', (string) ($_SESSION['admin_office_id'] ?? 0));
         $date = (string) $request->input('date', '');
         $trips = $date && $officeId ? FrontdeskReport::manifestTrips($db, $officeId, $date) : [];
-        $officeNameStmt = $db->prepare('SELECT name FROM offices WHERE id = ?');
-        $officeNameStmt->execute([$officeId]);
-        $officeName = $officeNameStmt->fetchColumn() ?: 'Your office';
-        return View::render('frontdesk/manifest-trips', compact('date', 'trips', 'officeName') + [
-            'pageTitle' => 'Manifest Trips', 'activeNav' => 'reports',
-        ], 'frontdesk');
+        $buses = $db->query('SELECT id, name, plate_number FROM buses ORDER BY name')->fetchAll();
+        $driverStaff = $db->query("SELECT id, first_name, last_name FROM staff_members WHERE profession = 'driver' AND status = 'active' ORDER BY first_name")->fetchAll();
+        $crewStaff = $db->query("SELECT id, first_name, last_name FROM staff_members WHERE status = 'active' ORDER BY first_name")->fetchAll();
+        return View::render('frontdesk/manifest-trips', compact('date', 'trips', 'offices', 'officeId', 'buses', 'driverStaff', 'crewStaff') + [
+            'pageTitle' => 'Daily Schedule', 'activeNav' => 'reports',
+            'crumbs' => [['label' => 'Home', 'url' => '/admin/dashboard'], ['label' => 'Daily Schedule', 'url' => null]],
+        ], 'admin');
+    }
+    // The filter bar's "Trip" dropdown submits here to resolve whichever
+    // trip matches the chosen route+date, then redirects to its manifest —
+    // the dropdown itself only ever lists routes, never trip ids directly.
+    if ($desk && $request->path === '/admin/reports/manifest/find') {
+        $routeId = (int) $request->input('route_id', 0);
+        $date = (string) $request->input('date', date('Y-m-d'));
+        $amt = $request->input('amt', '1') === '1' ? '1' : '0';
+        $trip = $db->prepare('SELECT id FROM trips WHERE route_id = :route AND travel_date = :date LIMIT 1');
+        $trip->execute(['route' => $routeId, 'date' => $date]);
+        $tripId = $trip->fetchColumn();
+        if (!$tripId) {
+            $_SESSION['flash_error'] = 'No trip found for that route and date.';
+            header('Location: /admin/reports/manifest-trips?date=' . urlencode($date));
+            exit;
+        }
+        header('Location: /admin/reports/manifest/' . (int) $tripId . '?amt=' . $amt);
+        exit;
+    }
+    if ($desk && preg_match('#^/admin/reports/manifest/(\d+)$#', $request->path, $m)) {
+        if (!FrontdeskReport::allowed((string) ($_SESSION['admin_report_permissions'] ?? ''), 'passenger_manifest')) {
+            http_response_code(403);
+            exit('You do not have access to this report.');
+        }
+        $tripId = (int) $m[1];
+        $showAmt = $request->input('amt', '1') === '1';
+        $merge = $request->input('merge', '0') === '1';
+        $tripStmt = $db->prepare(
+            "SELECT trips.*, offices.name AS office_name FROM trips LEFT JOIN offices ON offices.id = trips.office_id WHERE trips.id = :id"
+        );
+        $tripStmt->execute(['id' => $tripId]);
+        $trip = $tripStmt->fetch() ?: null;
+        if (!$trip) {
+            http_response_code(404);
+            exit('Trip not found.');
+        }
+        // Merge Manifest combines every trip sharing this one's route and
+        // travel date into a single passenger list — normally there's only
+        // one bus per route per day, but when a second bus is added for
+        // extra capacity, this is how both show up as one manifest.
+        if ($merge && $trip['route_id']) {
+            $tripIds = $db->prepare('SELECT id FROM trips WHERE route_id = :route AND travel_date = :date');
+            $tripIds->execute(['route' => $trip['route_id'], 'date' => $trip['travel_date']]);
+            $tripIdList = $tripIds->fetchAll(PDO::FETCH_COLUMN);
+        } else {
+            $tripIdList = [$tripId];
+        }
+        $placeholders = implode(',', array_fill(0, count($tripIdList), '?'));
+        $stmt = $db->prepare(
+            "SELECT trip_passengers.*, offices.name AS office_name, booked.name AS booked_by_name, bookedOffice.name AS booked_by_office_name
+             FROM trip_passengers
+             LEFT JOIN trips ON trips.id = trip_passengers.trip_id
+             LEFT JOIN offices ON offices.id = trips.office_id
+             LEFT JOIN admin_users booked ON booked.id = trip_passengers.created_by
+             LEFT JOIN offices bookedOffice ON bookedOffice.id = booked.office_id
+             WHERE trip_passengers.trip_id IN ($placeholders)
+               AND (trip_passengers.payment_status != 'failed' OR trip_passengers.reset_backup IS NOT NULL)
+             ORDER BY trip_passengers.seat_number ASC"
+        );
+        $stmt->execute($tripIdList);
+        $rows = $stmt->fetchAll();
+        $tripSummary = \App\Services\TripSummary::build($trip, $rows);
+        $routes = $db->query("SELECT id, origin, destination FROM routes WHERE is_active = 1 ORDER BY origin, destination")->fetchAll();
+        $buses = $db->query('SELECT id, name, plate_number FROM buses ORDER BY name')->fetchAll();
+        $driverStaff = $db->query("SELECT id, first_name, last_name FROM staff_members WHERE profession = 'driver' AND status = 'active' ORDER BY first_name")->fetchAll();
+        $crewStaff = $db->query("SELECT id, first_name, last_name FROM staff_members WHERE status = 'active' ORDER BY first_name")->fetchAll();
+        // Reuses the same Travel List view admin already sees for a single
+        // trip's manifest (same columns, same Print action) instead of a
+        // separate frontdesk-only page — just pointed back at Daily Schedule
+        // and with CSV/Reset/Undo-Reset left out (admin-only elsewhere).
+        return View::render('admin/bookings/travel-list-search', [
+            'q' => '', 'rows' => $rows, 'trip' => $trip, 'mode' => 'trip', 'from' => $trip['travel_date'], 'to' => $trip['travel_date'],
+            'tripSummary' => $tripSummary, 'destinationBreakdown' => [],
+            'backUrl' => '/admin/reports/manifest-trips?date=' . urlencode($trip['travel_date']) . '&office_id=' . (int) $trip['office_id'],
+            'backLabel' => 'Back to Daily Schedule', 'showCsv' => false, 'readOnlyActions' => true, 'showAmt' => $showAmt,
+            'isPassengerManifest' => true, 'routes' => $routes, 'merged' => $merge,
+            'buses' => $buses, 'driverStaff' => $driverStaff, 'crewStaff' => $crewStaff,
+            'pageTitle' => 'Passenger manifest', 'activeNav' => 'reports',
+            'crumbs' => [['label' => 'Home', 'url' => '/admin/dashboard'], ['label' => 'Daily Schedule', 'url' => '/admin/reports/manifest-trips'], ['label' => 'Passenger manifest', 'url' => null]],
+        ], 'admin');
     }
     if ($desk && $request->path === '/admin/reports/ticket-teller') {
         if (!FrontdeskReport::allowed((string) ($_SESSION['admin_report_permissions'] ?? ''), 'ticket_teller_sales_report')) {
@@ -76,10 +163,13 @@ $personalSales = function ($request) use ($requireAdmin) {
             exit('You do not have access to this report.');
         }
         $officeId = (int) ($_SESSION['admin_office_id'] ?? 0);
-        $staffId = (int) $request->input('staff_id', 0);
+        // A frontdesk agent may only see their own sales here, never another
+        // teller's — the staff picker and "All tellers" option are for
+        // admin/manager accounts, not exposed on this frontdesk-only route.
+        $staffId = $seller;
         $methods = array_values(array_intersect((array) $request->input('method', ['cash','mpesa','manual']), ['cash','mpesa','manual']));
-        $staffList = $db->prepare('SELECT id, name FROM admin_users WHERE office_id = ? ORDER BY name');
-        $staffList->execute([$officeId]);
+        $staffList = $db->prepare('SELECT id, name FROM admin_users WHERE id = ?');
+        $staffList->execute([$seller]);
         $rows = FrontdeskReport::ticketTellerSales($db, $officeId, $from, $to, $staffId, $methods);
         return View::render('frontdesk/ticket-teller', compact('rows', 'from', 'to', 'staffId', 'methods') + [
             'staffList' => $staffList->fetchAll(), 'pageTitle' => 'Ticket Teller Sales', 'activeNav' => 'reports',
@@ -90,12 +180,71 @@ $personalSales = function ($request) use ($requireAdmin) {
             http_response_code(403);
             exit('You do not have access to this report.');
         }
-        $officeId = (int) $request->input('office_id', 0);
-        $status = (string) $request->input('status', '');
-        $offices = $db->query('SELECT id, name FROM offices ORDER BY name')->fetchAll();
-        $rows = FrontdeskReport::parcelItems($db, $seller, $officeId, $from, $to, $status);
-        return View::render('frontdesk/parcel-items', compact('rows', 'from', 'to', 'officeId', 'status', 'offices') + [
-            'pageTitle' => 'Parcel Items Summary', 'activeNav' => 'reports',
+        // Same report, same layout as the admin/superadmin side, but scoped
+        // to just this agent's own parcels (sent or received) — not every
+        // parcel the whole office handled, which mixed in every other
+        // frontdesk account's work the moment two agents shared an office.
+        $status = trim((string) $request->input('status', ''));
+        $receivingOfficeId = (int) $request->input('receiving_office_id', 0) ?: null;
+        $isBranch = $request->input('is_branch') === '1';
+        $isHeadoffice = $request->input('is_headoffice') === '1';
+
+        $where = ['DATE(parcels.created_at) BETWEEN :from AND :to', '(parcels.recorded_by = :agent_id OR parcels.received_by = :agent_id2)'];
+        $params = ['from' => $from, 'to' => $to, 'agent_id' => $seller, 'agent_id2' => $seller];
+        if ($status !== '') { $where[] = 'parcels.status = :status'; $params['status'] = $status; }
+        if ($receivingOfficeId) { $where[] = 'parcels.destination_office_id = :receiving_office_id'; $params['receiving_office_id'] = $receivingOfficeId; }
+        if ($isHeadoffice) { $where[] = 'do.is_major = 1'; }
+        elseif ($isBranch) { $where[] = 'do.is_major = 0'; }
+
+        $stmt = $db->prepare(
+            "SELECT parcels.*, oo.name AS origin_office_name, do.name AS destination_office_name, recorder.name AS recorded_by_name
+             FROM parcels
+             LEFT JOIN offices oo ON oo.id = parcels.origin_office_id
+             LEFT JOIN offices do ON do.id = parcels.destination_office_id
+             LEFT JOIN admin_users recorder ON recorder.id = parcels.recorded_by
+             WHERE " . implode(' AND ', $where) . "
+             ORDER BY parcels.created_at DESC"
+        );
+        $stmt->execute($params);
+        $parcels = $stmt->fetchAll();
+
+        return View::render('admin/reports-parcel-items', [
+            'pageTitle' => 'Parcel Items Report', 'activeNav' => 'reports-parcel-items',
+            'from' => $from, 'to' => $to,
+            'status' => $status, 'receivingOfficeId' => $receivingOfficeId,
+            'isProjects' => $request->input('is_projects') === '1',
+            'isBranch' => $isBranch, 'isHeadoffice' => $isHeadoffice,
+            'offices' => $db->query('SELECT id,name FROM offices ORDER BY name')->fetchAll(),
+            'statuses' => $db->query('SELECT DISTINCT status FROM parcels WHERE status IS NOT NULL AND status <> \'\' ORDER BY status')->fetchAll(PDO::FETCH_COLUMN),
+            'parcels' => $parcels,
+            'totalAmount' => array_sum(array_column($parcels, 'amount_paid')),
+        ], 'frontdesk');
+    }
+    if ($desk && $request->path === '/admin/parcels/dispatch' && $request->method === 'GET') {
+        $pdo = $db;
+        $offices = $pdo->query('SELECT id, name FROM offices ORDER BY name')->fetchAll();
+        // Default to this desk's own office — a frontdesk agent can only
+        // physically load parcels onto a bus at the office they're standing
+        // in, so showing every other office's pending parcels by default
+        // was pure noise (and a mixing risk). The filter below still lets
+        // them explicitly pick a different office if truly needed.
+        $sendingOffice = (int) $request->input('sending_office', (string) ($_SESSION['admin_office_id'] ?? 0)) ?: null;
+        $receivingOffice = (int) $request->input('receiving_office', 0) ?: null;
+        $from = (string) $request->input('from', date('Y-m-d'));
+        $to = (string) $request->input('to', date('Y-m-d'));
+        $parcels = \App\Services\ParcelDispatch::pending($pdo, $sendingOffice, $receivingOffice, $from, $to);
+        $trips = $pdo->query(
+            "SELECT t.id, t.origin, t.destination, t.travel_date, b.name bus_name FROM trips t
+             LEFT JOIN buses b ON b.id = t.bus_id
+             WHERE t.travel_date >= CURDATE() AND t.status != 'cancelled'
+             ORDER BY t.travel_date, t.departure_time"
+        )->fetchAll();
+        $buses = $pdo->query('SELECT id, name, plate_number FROM buses ORDER BY name')->fetchAll();
+        return View::render('admin/parcels/dispatch', [
+            'pageTitle' => 'Dispatch', 'activeNav' => 'parcels-dispatch',
+            'parcels' => $parcels, 'from' => $from, 'to' => $to,
+            'sendingOffice' => $sendingOffice, 'receivingOffice' => $receivingOffice,
+            'offices' => $offices, 'trips' => $trips, 'buses' => $buses,
         ], 'frontdesk');
     }
     if ($desk && in_array($request->path, ['/admin/reports/parcel-dispatched', '/admin/reports/parcel-received', '/admin/reports/parcel-collection'], true)) {
@@ -108,22 +257,38 @@ $personalSales = function ($request) use ($requireAdmin) {
             http_response_code(403);
             exit('You do not have access to this report.');
         }
-        $sendingOffice = (int) $request->input('sending_office', 0) ?: null;
-        $receivingOffice = (int) $request->input('receiving_office', 0) ?: null;
-        $date = (string) $request->input('date', date('Y-m-d'));
+        // Default to this desk's own office — "Dispatched" by the office that
+        // sent it, "Received"/"Collection" by the office that took it in —
+        // rather than every office's activity mixed together. Still
+        // explicitly overridable via the filters below.
+        $ownOffice = (int) ($_SESSION['admin_office_id'] ?? 0);
+        $sendingDefault = $request->path === '/admin/reports/parcel-dispatched' ? $ownOffice : 0;
+        $receivingDefault = $request->path !== '/admin/reports/parcel-dispatched' ? $ownOffice : 0;
+        $sendingOffice = (int) $request->input('sending_office', (string) $sendingDefault) ?: null;
+        $receivingOffice = (int) $request->input('receiving_office', (string) $receivingDefault) ?: null;
+        $parcelFrom = (string) $request->input('from', $request->input('date', date('Y-m-d')));
+        $parcelTo = (string) $request->input('to', $request->input('date', date('Y-m-d')));
+        foreach ([$parcelFrom, $parcelTo] as $parcelDate) {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $parcelDate) || date('Y-m-d', strtotime($parcelDate)) !== $parcelDate) {
+                http_response_code(422);
+                exit('Choose a valid date range.');
+            }
+        }
+        if ($parcelFrom > $parcelTo) { [$parcelFrom, $parcelTo] = [$parcelTo, $parcelFrom]; }
         $offices = $db->query('SELECT id, name FROM offices ORDER BY name')->fetchAll();
         $rows = match ($request->path) {
-            '/admin/reports/parcel-dispatched' => FrontdeskReport::parcelDispatched($db, $seller, $sendingOffice, $receivingOffice, $date),
-            '/admin/reports/parcel-received' => FrontdeskReport::parcelReceived($db, $seller, $sendingOffice, $receivingOffice, $date),
-            default => FrontdeskReport::parcelCollection($db, $seller, $sendingOffice, $receivingOffice, $date),
+            '/admin/reports/parcel-dispatched' => FrontdeskReport::parcelDispatched($db, $seller, $sendingOffice, $receivingOffice, $parcelFrom, $parcelTo),
+            '/admin/reports/parcel-received' => FrontdeskReport::parcelReceived($db, $seller, $sendingOffice, $receivingOffice, $parcelFrom, $parcelTo),
+            default => FrontdeskReport::parcelCollection($db, $seller, $sendingOffice, $receivingOffice, $parcelFrom, $parcelTo),
         };
         $view = match ($request->path) {
             '/admin/reports/parcel-dispatched' => 'frontdesk/parcel-dispatched',
             '/admin/reports/parcel-received' => 'frontdesk/parcel-received',
             default => 'frontdesk/parcel-collection',
         };
-        return View::render($view, compact('rows', 'date', 'sendingOffice', 'receivingOffice', 'offices') + [
+        return View::render($view, compact('rows', 'sendingOffice', 'receivingOffice', 'offices') + [
             'pageTitle' => 'Parcel report', 'activeNav' => 'reports',
+            'from' => $parcelFrom, 'to' => $parcelTo,
         ], 'frontdesk');
     }
     if ($desk && $request->path === '/admin/reports/parcel-counter-wise') {
@@ -131,10 +296,37 @@ $personalSales = function ($request) use ($requireAdmin) {
             http_response_code(403);
             exit('You do not have access to this report.');
         }
-        $officeId = (int) ($_SESSION['admin_office_id'] ?? 0);
-        $rows = FrontdeskReport::parcelCounterWise($db, $officeId, $from, $to);
-        return View::render('frontdesk/parcel-counter-wise', compact('rows', 'from', 'to') + [
+        // Default to this desk's own office counter, not every office's
+        // mixed together — still explicitly switchable below.
+        $officeId = (int) $request->input('office_id', (string) ($_SESSION['admin_office_id'] ?? 0));
+        $method = (string) $request->input('method', '');
+        $rows = FrontdeskReport::parcelCounterWise($db, $officeId, $from, $to, $method);
+        $officeName = 'All offices';
+        if ($officeId) {
+            $officeNameStmt = $db->prepare('SELECT name FROM offices WHERE id = ?');
+            $officeNameStmt->execute([$officeId]);
+            $officeName = $officeNameStmt->fetchColumn() ?: 'All offices';
+        }
+        return View::render('frontdesk/parcel-counter-wise', compact('rows', 'from', 'to', 'method', 'officeId') + [
             'pageTitle' => 'Parcel Counter Wise', 'activeNav' => 'reports',
+            'officeName' => $officeName,
+            'offices' => $db->query('SELECT id, name FROM offices ORDER BY name')->fetchAll(),
+        ], 'frontdesk');
+    }
+    if ($desk && $request->path === '/admin/reports/parcel-agent-sales') {
+        if (!FrontdeskReport::allowed((string) ($_SESSION['admin_report_permissions'] ?? ''), 'parcel_agent_sales')) {
+            http_response_code(403);
+            exit('You do not have access to this report.');
+        }
+        $deskOfficeId = (int) ($_SESSION['admin_office_id'] ?? 0);
+        $agents = FrontdeskReport::frontdeskAgents($db, $deskOfficeId);
+        $agentId = (int) $request->input('agent_id', $seller);
+        // Never let a switched-to agent_id escape this desk's own office —
+        // parcel sales must stay separated per office, never mixed.
+        if (!in_array($agentId, array_column($agents, 'id'), true)) $agentId = $seller;
+        $rows = FrontdeskReport::parcelAgentSales($db, $from, $to, $deskOfficeId, $agentId);
+        return View::render('frontdesk/parcel-agent-sales', compact('rows', 'from', 'to', 'agents', 'agentId') + [
+            'pageTitle' => 'Parcel Agent Sales', 'activeNav' => 'reports',
         ], 'frontdesk');
     }
     if ($desk && $request->path === '/admin/reports/my-sales') {
@@ -142,7 +334,16 @@ $personalSales = function ($request) use ($requireAdmin) {
             http_response_code(403);
             exit('You do not have access to this report.');
         }
-        $day = (string) $request->input('date', date('Y-m-d'));
+        $rangeFrom = (string) $request->input('from', $request->input('date', date('Y-m-d')));
+        $rangeTo = (string) $request->input('to', $request->input('date', date('Y-m-d')));
+        foreach ([$rangeFrom, $rangeTo] as $rangeDate) {
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D', $rangeDate) || date('Y-m-d', strtotime($rangeDate)) !== $rangeDate) {
+                http_response_code(422);
+                exit('Choose a valid date range.');
+            }
+        }
+        if ($rangeFrom > $rangeTo) { [$rangeFrom, $rangeTo] = [$rangeTo, $rangeFrom]; }
+        $day = $rangeTo;
         if ($request->isPost()) {
             if (empty($_SESSION['_csrf']) || !csrf_verify($request->body['_token'] ?? null)) {
                 http_response_code(419);
@@ -155,14 +356,28 @@ $personalSales = function ($request) use ($requireAdmin) {
                 http_response_code(422);
                 exit($e->getMessage());
             }
-            header('Location: /admin/reports/my-sales?date=' . urlencode($day));
+            header('Location: /admin/reports/my-sales?from=' . urlencode($rangeFrom) . '&to=' . urlencode($rangeTo));
             exit;
         }
         $officeId = (int) ($_SESSION['admin_office_id'] ?? 0);
-        $summary = FrontdeskReport::mySalesSummary($db, $seller, $day);
+        $summary = FrontdeskReport::mySalesSummaryRange($db, $seller, $rangeFrom, $rangeTo);
         $recipients = FrontdeskReport::cashForwardRecipients($db, $officeId);
+        $myDayBookings = $db->prepare(
+            "SELECT trip_passengers.id, trip_passengers.passenger_name, trip_passengers.seat_label,
+                    trip_passengers.seat_number, trip_passengers.amount_paid, trip_passengers.payment_status,
+                    COALESCE(NULLIF(trip_passengers.pickup_point,''),trips.origin) AS pickup_point,
+                    COALESCE(NULLIF(trip_passengers.dropoff_point,''),trips.destination) AS dropoff_point,
+                    trips.origin, trips.destination, trips.travel_date, buses.name AS bus_name
+             FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id JOIN buses ON buses.id = trips.bus_id
+             WHERE trip_passengers.created_by = :seller AND trip_passengers.channel = 'office'
+               AND trip_passengers.payment_status != 'failed'
+               AND DATE(trip_passengers.created_at) BETWEEN :from_date AND :to_date
+             ORDER BY trips.travel_date DESC, trips.departure_time DESC"
+        );
+        $myDayBookings->execute(['seller' => $seller, 'from_date' => $rangeFrom, 'to_date' => $rangeTo]);
         return View::render('frontdesk/my-sales', compact('summary', 'recipients', 'day') + [
-            'pageTitle' => 'My Sales', 'activeNav' => 'reports',
+            'pageTitle' => 'My Sales', 'activeNav' => 'reports', 'myDayBookings' => $myDayBookings->fetchAll(),
+            'from' => $rangeFrom, 'to' => $rangeTo,
         ], 'frontdesk');
     }
     if ($desk && $request->path === '/admin/reports/menu') {
@@ -211,6 +426,15 @@ $personalSales = function ($request) use ($requireAdmin) {
         ], 'frontdesk');
     }
     $report = UserSales::report($db, $from, $to, $seller, 0, false, true);
+    $breakdownStmt = $db->prepare(
+        "SELECT trip_passengers.pickup_point, trip_passengers.dropoff_point, trip_passengers.amount_paid,
+                trips.origin, trips.destination
+         FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id
+         WHERE trip_passengers.created_by = :seller AND trip_passengers.payment_status != 'failed'
+           AND trips.travel_date BETWEEN :from_date AND :to_date"
+    );
+    $breakdownStmt->execute(['seller' => $seller, 'from_date' => $from, 'to_date' => $to]);
+    $destinationBreakdown = \App\Services\TripSummary::destinationBreakdown($breakdownStmt->fetchAll());
     if ($request->path === '/admin/reports/daily.csv') {
         header('Content-Type: text/csv');
         header('Content-Disposition: attachment; filename="my-sales-' . $from . '-' . $to . '.csv"');
@@ -220,9 +444,24 @@ $personalSales = function ($request) use ($requireAdmin) {
     $stmt = $db->prepare('SELECT sale_date, status FROM frontdesk_sales_confirmations WHERE staff_id=? AND sale_date=?');
     $stmt->execute([$seller,$from]);
     if ($desk) {
+        // The totals above answer "how much" — this is "which tickets": every
+        // booking this agent made in range, so they can see and pull the
+        // receipt for any one of them without leaving the page.
+        $bookingStmt = $db->prepare(
+            "SELECT trip_passengers.id, trip_passengers.passenger_name, trip_passengers.seat_label,
+                    trip_passengers.seat_number, trip_passengers.amount_paid, trip_passengers.payment_status,
+                    COALESCE(NULLIF(trip_passengers.pickup_point,''),trips.origin) AS pickup_point,
+                    COALESCE(NULLIF(trip_passengers.dropoff_point,''),trips.destination) AS dropoff_point,
+                    trips.origin, trips.destination, trips.travel_date, buses.name AS bus_name
+             FROM trip_passengers JOIN trips ON trips.id = trip_passengers.trip_id JOIN buses ON buses.id = trips.bus_id
+             WHERE trip_passengers.created_by = :seller AND trip_passengers.payment_status != 'failed'
+               AND trips.travel_date BETWEEN :from_date AND :to_date
+             ORDER BY trips.travel_date DESC, trips.departure_time DESC"
+        );
+        $bookingStmt->execute(['seller' => $seller, 'from_date' => $from, 'to_date' => $to]);
         return View::render('frontdesk/reports', compact('tab','from','to') + [
             'pageTitle'=>'Reports', 'activeNav'=>'reports', 'totals'=>$report['totals'],
-            'confirmation'=>$stmt->fetchColumn(1),
+            'confirmation'=>$stmt->fetchColumn(1), 'myBookings'=>$bookingStmt->fetchAll(),
         ], 'frontdesk');
     }
     $dashboard = in_array($request->path,['/admin/dashboard','/admin/conductor'],true);
@@ -238,16 +477,19 @@ $personalSales = function ($request) use ($requireAdmin) {
     return View::render($dashboard ? 'frontdesk/sales' : 'frontdesk/daily-sales', [
         'counts'=>$counts,'userSales'=>$report, 'payments'=>$request->input('view') === 'payments',
         'pageTitle'=>'My sales', 'activeNav'=>'sales', 'totals'=>$report['totals'],
+        'destinationBreakdown'=>$destinationBreakdown,
         'from'=>$from, 'to'=>$to, 'confirmation'=>$stmt->fetchColumn(1),
     ], 'frontdesk');
 };
 foreach (['/admin/dashboard','/admin/reports','/admin/reports/daily.csv',
     '/admin/reports/menu','/admin/reports/manifest-trips','/admin/reports/ticket-teller',
     '/admin/reports/parcel-items','/admin/reports/parcel-dispatched','/admin/reports/parcel-received',
-    '/admin/reports/parcel-collection','/admin/reports/parcel-counter-wise','/admin/reports/my-sales'] as $path) {
+    '/admin/reports/parcel-collection','/admin/reports/parcel-counter-wise','/admin/reports/parcel-agent-sales',
+    '/admin/reports/my-sales'] as $path) {
     $router->get($path, $personalSales);
 }
 $router->post('/admin/reports/my-sales', $personalSales);
+$router->get('/admin/reports/manifest/{id}', $personalSales);
 
 $myTickets = function ($request) use ($requireAdmin) {
     $requireAdmin();
@@ -255,22 +497,27 @@ $myTickets = function ($request) use ($requireAdmin) {
     $page = max(1,min(1000000,(int)$request->input('page',1)));
     $db = Database::connection();
     $travel = $request->path === '/admin/travel-list';
-    $date = (string)$request->input('date',date('Y-m-d'));
+    $from = (string)$request->input('from',$request->input('date',date('Y-m-d')));
+    $to = (string)$request->input('to',$request->input('date',date('Y-m-d')));
     $tripId = $travel ? max(0,(int)$request->input('trip_id',0)) : 0;
     $trips = [];
     $where = "p.created_by=? AND p.channel='office' AND p.payment_status!='failed'";
     $params = [$_SESSION['admin_id']];
     if ($travel) {
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date) || date('Y-m-d',strtotime($date)) !== $date) {
-            http_response_code(422);
-            exit('Choose a valid travel date.');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$from) || date('Y-m-d',strtotime($from)) !== $from) {
+            $from = date('Y-m-d');
         }
-        $departures = $db->prepare('SELECT t.id,t.origin,t.destination,t.departure_time,b.name bus_name
-            FROM trips t JOIN buses b ON b.id=t.bus_id WHERE t.travel_date=? ORDER BY t.departure_time,t.id');
-        $departures->execute([$date]);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$to) || date('Y-m-d',strtotime($to)) !== $to) {
+            $to = date('Y-m-d');
+        }
+        if ($from > $to) { [$from,$to] = [$to,$from]; }
+        $departures = $db->prepare('SELECT t.id,t.origin,t.destination,t.departure_time,b.name bus_name,t.travel_date
+            FROM trips t JOIN buses b ON b.id=t.bus_id WHERE t.travel_date BETWEEN ? AND ? ORDER BY t.travel_date,t.departure_time,t.id');
+        $departures->execute([$from,$to]);
         $trips = $departures->fetchAll();
-        $where .= ' AND t.travel_date=?';
-        $params[] = $date;
+        $where .= ' AND t.travel_date BETWEEN ? AND ?';
+        $params[] = $from;
+        $params[] = $to;
         if ($tripId) {
             $where .= ' AND t.id=?';
             $params[] = $tripId;
@@ -287,22 +534,12 @@ $myTickets = function ($request) use ($requireAdmin) {
     $stmt->execute($params);
     return View::render('frontdesk/tickets', [
         'pageTitle'=>$travel ? 'Travel List' : 'Booking List','activeNav'=>'tickets','passengers'=>$stmt->fetchAll(),
-        'travel'=>$travel,'date'=>$date,'trips'=>$trips,'tripId'=>$tripId,
+        'travel'=>$travel,'from'=>$from,'to'=>$to,'trips'=>$trips,'tripId'=>$tripId,
         'search'=>$search,'page'=>$page,
     ], 'frontdesk');
 };
 $router->get('/admin/travel-list', $myTickets);
 $router->get('/admin/tickets', $myTickets);
-
-$router->get('/admin/parcels', function ($request) use ($requireAdmin) {
-    $requireAdmin();
-    $page = max(1,(int) $request->input('page',1));
-    $mode = (string)$request->input('mode','all');
-    if (!in_array($mode,['received','sent'],true)) $mode = 'all';
-    $parcels = StaffRecords::parcels(Database::connection(),(int)$_SESSION['admin_id'],$mode,$page);
-    return View::render('frontdesk/parcels', ['pageTitle'=>'My parcels','activeNav'=>'parcels',
-        'parcels'=>$parcels,'mode'=>$mode,'page'=>$page], 'frontdesk');
-});
 
 $myExpenses = function ($request) use ($requireAdmin) {
     $requireAdmin();

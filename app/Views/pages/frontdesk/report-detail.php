@@ -26,6 +26,19 @@
           <?php endforeach; ?></tr>
         <?php endforeach; ?>
       </tbody>
+      <tfoot>
+        <tr>
+          <?php foreach (array_keys($rows[0]) as $i => $label): ?>
+            <?php if ($i === 0): ?>
+              <th style="text-align:right;">Total (<?= count($rows) ?>)</th>
+            <?php elseif ($label === 'KES'): ?>
+              <th>KES <?= number_format(array_sum(array_column($rows, 'KES')), 2) ?></th>
+            <?php else: ?>
+              <th></th>
+            <?php endif; ?>
+          <?php endforeach; ?>
+        </tr>
+      </tfoot>
     </table>
   <?php endif; ?>
 </section>

@@ -48,7 +48,7 @@ class Application
     {
         $router = $this->router;
 
-        foreach (['web', 'api', 'admin', 'staff'] as $group) {
+        foreach (['web', 'api', 'ai', 'admin', 'staff'] as $group) {
             $file = $this->basePath . "/app/Routes/{$group}.php";
 
             if (is_file($file) && filesize($file) > 0) {

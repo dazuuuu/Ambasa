@@ -87,4 +87,7 @@ $renderCells = static function (array $row) use ($columns): void {
   <p class="sales-info">Seat Transfer counts transfers without adding a fare.</p>
 <?php endif; ?>
 </div>
+<?php if (isset($destinationBreakdown)): ?>
+  <?= component('shared/destination-breakdown', ['breakdown' => $destinationBreakdown]) ?>
+<?php endif; ?>
 <?php require __DIR__.'/confirmation.php'; ?>

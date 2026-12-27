@@ -3,20 +3,21 @@
 $grouped = [];
 foreach ($rows as $row) $grouped[$row['payment_method']][] = $row;
 $methodLabels = ['cash' => 'CASH', 'mpesa' => 'M-PESA', 'manual' => 'MANUAL'];
+
+$byMethod = []; $byRoute = [];
+foreach ($rows as $row) {
+    $byMethod[$row['payment_method']] = ($byMethod[$row['payment_method']] ?? 0) + (float) $row['final_amt'];
+    $byRoute[$row['route']] = ($byRoute[$row['route']] ?? 0) + (float) $row['final_amt'];
+}
+$grandTotal = array_sum($byMethod);
+// This report is this teller's own over-the-counter sales only — online
+// bookings aren't made by a specific teller, so that total is always 0 here.
+$onlineTotal = 0.0;
 ?>
 <div class="admin-card">
-  <div class="admin-card-title">Ticket agent sales report</div>
-  <p style="color:var(--admin-text-soft); font-size:0.85rem;">You can filter report by agent and date.</p>
-  <form method="get" action="/admin/reports/ticket-teller" class="admin-row" style="grid-template-columns:repeat(5,1fr); align-items:end; margin-bottom:16px;">
-    <div class="field">
-      <label>Select a user</label>
-      <select name="staff_id">
-        <option value="0">All tellers</option>
-        <?php foreach ($staffList as $s): ?>
-          <option value="<?= (int) $s['id'] ?>" <?= $staffId === (int) $s['id'] ? 'selected' : '' ?>><?= e($s['name']) ?></option>
-        <?php endforeach; ?>
-      </select>
-    </div>
+  <div class="admin-card-title">My ticket sales report</div>
+  <p style="color:var(--admin-text-soft); font-size:0.85rem;">You can filter your own sales by date.</p>
+  <form method="get" action="/admin/reports/ticket-teller" class="admin-row" style="grid-template-columns:repeat(4,1fr); align-items:end; margin-bottom:16px;">
     <div class="field">
       <label>Start Date</label>
       <input type="date" name="from" value="<?= e($from) ?>">
@@ -71,8 +72,52 @@ $methodLabels = ['cash' => 'CASH', 'mpesa' => 'M-PESA', 'manual' => 'MANUAL'];
             <td><?= number_format($row['final_amt'], 1) ?></td>
           </tr>
         <?php endforeach; ?>
+        <tr style="font-weight:600;">
+          <td colspan="13" style="text-align:right;"><?= e($methodLabels[$method] ?? strtoupper($method)) ?> Total</td>
+          <td><?= number_format($byMethod[$method], 1) ?></td>
+        </tr>
       <?php endforeach; ?>
+      <?php if ($rows): ?>
+      <tr style="font-weight:700;">
+        <td colspan="13" style="text-align:right;">Grand Total</td>
+        <td><?= number_format($grandTotal, 1) ?></td>
+      </tr>
+      <?php endif; ?>
     </tbody>
   </table>
   </div>
+
+  <?php if ($rows): ?>
+  <div style="display:flex; gap:20px; flex-wrap:wrap; margin-top:16px;">
+    <div style="flex:1 1 220px;">
+      <div class="admin-card" style="background:rgba(255,255,255,0.03);">
+        <div class="admin-card-title" style="margin-bottom:10px;">By payment method</div>
+        <?php foreach ($byMethod as $method => $amt): ?>
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--admin-border,#2a2d3d);">
+            <span><?= e($methodLabels[$method] ?? strtoupper($method)) ?></span><strong><?= number_format($amt, 2) ?></strong>
+          </div>
+        <?php endforeach; ?>
+        <div style="display:flex; justify-content:space-between; padding:6px 0;"><span>Online</span><strong><?= number_format($onlineTotal, 2) ?></strong></div>
+      </div>
+    </div>
+    <div style="flex:1 1 220px;">
+      <div class="admin-card" style="background:rgba(255,255,255,0.03);">
+        <div class="admin-card-title" style="margin-bottom:10px;">By destination</div>
+        <?php foreach ($byRoute as $route => $amt): ?>
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--admin-border,#2a2d3d);">
+            <span><?= e($route) ?></span><strong><?= number_format($amt, 2) ?></strong>
+          </div>
+        <?php endforeach; ?>
+      </div>
+    </div>
+    <div style="flex:1 1 220px;">
+      <div class="admin-card" style="background:rgba(255,255,255,0.03);">
+        <div class="admin-card-title" style="margin-bottom:10px;">Summary</div>
+        <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--admin-border,#2a2d3d);"><span>Office</span><strong><?= number_format($grandTotal, 2) ?></strong></div>
+        <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--admin-border,#2a2d3d);"><span>Online</span><strong><?= number_format($onlineTotal, 2) ?></strong></div>
+        <div style="display:flex; justify-content:space-between; padding:6px 0;"><span>Total Sales</span><strong><?= number_format($grandTotal + $onlineTotal, 2) ?></strong></div>
+      </div>
+    </div>
+  </div>
+  <?php endif; ?>
 </div>

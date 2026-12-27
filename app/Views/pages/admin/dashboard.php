@@ -73,8 +73,8 @@ $methodColors = ['cash' => '#16a7a7', 'mobile_money' => '#2f5bd7', 'card' => '#e
       <div class="dashboard-stat-icon red">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 6.5c-1.1-1-2.7-1.5-4.7-1.5-2.8 0-4.8 1.3-4.8 3.4 0 5.2 9.5 2.4 9.5 7.6 0 2.1-2 3.5-5 3.5-2.2 0-4-.7-5.2-1.8"/></svg>
       </div>
-      <div><span class="dashboard-stat-label">Revenue (MTD)</span><strong>KES <?= number_format($monthRevenue) ?></strong></div>
-      <div class="dashboard-stat-change positive">KES <?= number_format($todayRevenue) ?> today</div>
+      <div><span class="dashboard-stat-label">Revenue (Today)</span><strong>KES <?= number_format($todayRevenue) ?></strong></div>
+      <div class="dashboard-stat-change positive">KES <?= number_format($monthRevenue) ?> this month</div>
     </div>
     <div class="dashboard-stat-card">
       <div class="dashboard-stat-icon cyan">

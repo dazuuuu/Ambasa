@@ -6,6 +6,10 @@
  */
 
 define('BASE_PATH', dirname(__DIR__));
+// The web-served directory: named "public" in local dev, "public_html" on
+// the live server (which cannot have a custom document root), so this is
+// resolved from the running script rather than hardcoded either way.
+define('PUBLIC_PATH', PHP_SAPI === 'cli' ? BASE_PATH . '/public' : dirname($_SERVER['SCRIPT_FILENAME']));
 
 /** Minimal .env loader — no Composer dependency required. */
 function ambasa_load_env(string $path): void

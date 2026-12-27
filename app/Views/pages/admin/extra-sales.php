@@ -63,6 +63,11 @@ $category = $desk ? 'luggage' : ($old['category'] ?? ($ticket ? 'upgrades' : 'vo
         <td><?= number_format($r['amount'],2) ?></td></tr>
     <?php endforeach; ?>
     </tbody>
+    <?php if ($records): ?>
+    <tfoot>
+      <tr><th colspan="<?= $desk ? 5 : 6 ?>" style="text-align:right;">Total (<?= count($records) ?>)</th><th>KES <?= number_format(array_sum(array_column($records,'amount')),2) ?></th></tr>
+    </tfoot>
+    <?php endif; ?>
   </table>
   <?php if (!$records): ?><p><?= $desk ? 'No luggage fees yet.' : 'No extra sales recorded yet.' ?></p><?php endif; ?>
 </div>

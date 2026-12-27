@@ -14,11 +14,27 @@ $canMarkDeparted = ($_SESSION['admin_role'] ?? null) === 'superadmin'
 // Ending a trip (check-out at departure, check-in on return) is Admin/Superadmin
 // only — not Manager, Frontdesk or Conductor, even with mark_departed ticked.
 $canEndTrip = in_array($_SESSION['admin_account_type'] ?? '', ['admin', 'superadmin'], true);
+$isFrontdeskUser = ($_SESSION['admin_account_type'] ?? '') === 'frontdesk';
+$canApproveCancelRequests = in_array($_SESSION['admin_account_type'] ?? '', ['manager', 'admin', 'superadmin'], true);
+$pendingCancelRequests = $pendingCancelRequests ?? [];
+$pendingCancelCount = 0;
+foreach ($pendingCancelRequests as $reqs) {
+    foreach ($reqs as $r) {
+        if ($r['status'] === 'pending') $pendingCancelCount++;
+    }
+}
+$isPast = $isPast ?? false;
 ?>
 <?php if (isset($_GET['transferred'])): ?>
   <p role="status">Seat changed.</p>
 <?php endif; ?>
 <?= component('booking/trip-header', compact('trip','canEndTrip')) ?>
+<?php if ($pendingCancelCount > 0): ?>
+  <div class="admin-card" style="margin-bottom:20px; border-color:var(--admin-orange); background:rgba(242,151,51,0.08);">
+    <strong style="color:var(--admin-orange);">⚠ <?= (int) $pendingCancelCount ?> pending cancel request<?= $pendingCancelCount === 1 ? '' : 's' ?></strong>
+    <span style="color:var(--admin-text-soft); font-size:0.85rem;">on this trip — see the passenger row(s) marked below.</span>
+  </div>
+<?php endif; ?>
 <?php require __DIR__.'/../../../components/booking/walkin.php'; ?>
 
 <?php if ($stopOffices): ?>
@@ -128,6 +144,9 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
 </div>
 <?php endif; ?>
 
+<?php if ($isPast): ?>
+  <?= component('shared/past-bookings-table', ['trip' => $trip, 'passengers' => $passengers]) ?>
+<?php else: ?>
 <div class="admin-card" style="margin-bottom:20px;">
   <div class="admin-card-title" style="margin:0 0 16px;">Travel List (<?= count($passengers) ?>)</div>
 
@@ -150,6 +169,7 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Channel</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Payment</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Boarded</th>
+          <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Requests</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);"></th>
         </tr>
       </thead>
@@ -157,7 +177,13 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
         <?php foreach ($passengers as $p): ?>
           <tr style="font-size:0.85rem;" data-seat-number="<?= (int) $p['seat_number'] ?>" data-seat-label="<?= e(strtoupper((string) ($p['seat_label'] ?? ''))) ?>">
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); font-weight:700;"><?= e($p['seat_label'] ?? $p['seat_number']) ?></td>
-            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);" id="pax-name-<?= (int) $p['id'] ?>"><?= e($p['passenger_name']) ?></td>
+            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);" id="pax-name-<?= (int) $p['id'] ?>">
+              <?= e($p['passenger_name']) ?>
+              <?php $paxRequests = $pendingCancelRequests[$p['id']] ?? []; ?>
+              <?php if (array_filter($paxRequests, fn($r) => $r['status'] === 'pending')): ?>
+                <div style="margin-top:4px; font-size:0.74rem; color:var(--admin-orange); font-weight:700;">⚠ Cancel request pending</div>
+              <?php endif; ?>
+            </td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);" id="pax-phone-<?= (int) $p['id'] ?>"><?= e($p['phone'] ?: '—') ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);">
               <?php if ($p['has_parcel']): ?>
@@ -201,6 +227,32 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
                 <div style="margin-top:4px; font-size:0.76rem; color:var(--admin-pink); font-weight:600;">Not on bus: <?= e($p['absent_reason']) ?></div>
               <?php endif; ?>
             </td>
+            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); font-size:0.78rem;">
+              <?php if (!$paxRequests): ?>
+                <span style="color:var(--admin-text-soft);">—</span>
+              <?php else: ?>
+                <?php foreach ($paxRequests as $r): ?>
+                  <div style="margin-bottom:6px;">
+                    <span style="font-weight:700; color:<?= $r['status']==='pending' ? 'var(--admin-orange)' : ($r['status']==='approved' ? 'var(--admin-pink)' : 'var(--admin-text-soft)') ?>;">
+                      <?= ucfirst($r['status']) ?>
+                    </span>
+                    <?php if (!empty($r['reason'])): ?><div style="color:var(--admin-text-soft);"><?= e($r['reason']) ?></div><?php endif; ?>
+                    <?php if ($r['status'] === 'pending' && $canApproveCancelRequests): ?>
+                      <div style="display:flex; gap:6px; margin-top:4px;">
+                        <form method="post" action="/admin/cancel-requests/<?= (int) $r['id'] ?>/approve" onsubmit="return confirm('Approve this cancel request and free seat <?= e($p['seat_label'] ?: $p['seat_number']) ?>?');">
+                          <?= csrf_field() ?>
+                          <button type="submit" class="admin-logout" style="width:auto; padding:3px 8px; font-size:0.72rem; color:var(--admin-green); border-color:var(--admin-green);">Approve</button>
+                        </form>
+                        <form method="post" action="/admin/cancel-requests/<?= (int) $r['id'] ?>/reject" onsubmit="return confirm('Reject this cancel request?');">
+                          <?= csrf_field() ?>
+                          <button type="submit" class="admin-logout" style="width:auto; padding:3px 8px; font-size:0.72rem; color:var(--admin-pink); border-color:var(--admin-pink);">Reject</button>
+                        </form>
+                      </div>
+                    <?php endif; ?>
+                  </div>
+                <?php endforeach; ?>
+              <?php endif; ?>
+            </td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-align:right;">
               <?php if (\App\Services\SeatTransfer::allowed($_SESSION, $trip, $p)): ?>
                 <a href="/admin/extra-sales?ticket=<?= rawurlencode($p['receipt_number']) ?>">Upgrade or add luggage</a>
@@ -228,10 +280,21 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
                 <?= csrf_field() ?>
                 <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px;">Notify</button>
               </form>
-              <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/reset" style="display:inline;" onsubmit="return confirm('Reset this booking? The seat frees up again for someone else, but the record stays on file — this does not remove the passenger.');">
-                <?= csrf_field() ?>
-                <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px; color:var(--admin-orange); border-color:var(--admin-orange);">Reset Booking</button>
-              </form>
+              <?php if ($isFrontdeskUser): ?>
+                <?php $alreadyTwice = count($paxRequests) >= 2; ?>
+                <?php $hasPending = array_filter($paxRequests, fn($r) => $r['status'] === 'pending'); ?>
+                <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/cancel-request" class="js-cancel-request-form" data-passenger="<?= e($p['passenger_name']) ?>" data-seat="<?= e($p['seat_label'] ?: $p['seat_number']) ?>" style="display:inline;">
+                  <?= csrf_field() ?>
+                  <input type="hidden" name="reason" class="js-cancel-reason-input">
+                  <button type="submit" class="admin-logout js-cancel-request-btn" style="width:auto; padding:5px 10px; color:var(--admin-orange); border-color:var(--admin-orange);"
+                          <?= ($alreadyTwice || $hasPending) ? 'disabled title="Already requested"' : '' ?>>Request Cancel</button>
+                </form>
+              <?php else: ?>
+                <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/reset" class="js-reset-form" data-passenger="<?= e($p['passenger_name']) ?>" data-seat="<?= e($p['seat_label'] ?: $p['seat_number']) ?>" style="display:inline;">
+                  <?= csrf_field() ?>
+                  <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px; color:var(--admin-orange); border-color:var(--admin-orange);">Reset Booking</button>
+                </form>
+              <?php endif; ?>
               <form method="post" action="/admin/bookings/passenger/<?= (int) $p['id'] ?>/delete" style="display:inline;" onsubmit="return confirm('Remove this passenger?');">
                 <?= csrf_field() ?>
                 <button type="submit" class="admin-logout" style="width:auto; padding:5px 10px; color:var(--admin-pink); border-color:var(--admin-pink);">Remove</button>
@@ -274,6 +337,7 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
     </script>
   <?php endif; ?>
 </div>
+<?php endif; ?>
 
 <div id="paxEditBackdrop" style="display:none; position:fixed; inset:0; background:rgba(11,22,36,0.5); z-index:50; align-items:center; justify-content:center;">
   <div class="admin-card" style="width:100%; max-width:360px;">
@@ -317,3 +381,7 @@ document.getElementById('ticketPrintBtn').addEventListener('click', function () 
   });
 })();
 </script>
+
+<?= component('shared/trip-summary', ['summary' => $tripSummary]) ?>
+<?= component('booking/reset-confirm') ?>
+<?= component('booking/cancel-request-confirm') ?>

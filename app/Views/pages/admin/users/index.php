@@ -25,7 +25,11 @@ $tierMeta = [
     <?php endif; ?>
     <a class="admin-logout" style="width:auto;padding:10px 16px;text-decoration:none" href="/admin/preview<?= $type && $type !== 'superadmin' ? '?role='.e($type) : '' ?>">Dashboard previews</a>
     <a href="/admin/users/export.xlsx<?= $type ? '?type=' . $type : '' ?>" class="admin-logout" style="width:auto; display:inline-flex; align-items:center; padding:10px 16px; text-decoration:none;">Download Report</a>
-    <a href="/admin/users/create<?= $type ? '/' . $type : '' ?>" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add <?= $type ? e(ucfirst($type)) : 'account' ?></a>
+    <?php if ($type === 'conductor'): ?>
+      <a href="/admin/staff/create" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add Conductor</a>
+    <?php else: ?>
+      <a href="/admin/users/create<?= $type ? '/' . $type : '' ?>" class="admin-btn" style="text-decoration:none; display:inline-block;">+ Add <?= $type ? e(ucfirst($type)) : 'account' ?></a>
+    <?php endif; ?>
   </div>
 </div>
 

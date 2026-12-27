@@ -32,14 +32,29 @@ document.addEventListener('DOMContentLoaded', () => {
     if (input) input.value = destination;
     dialog.showModal();
   }
+  // Read-only pages (schedules, manifests, reports) are safe to just look at
+  // while previewing — only an action that would actually record something
+  // under an account needs to stop and ask which real account to open.
+  function isReadOnly(path) {
+    return /^\/admin\/reports(\/|$)/.test(path);
+  }
+  // "Exit preview" must always actually leave, never pop this same modal —
+  // otherwise a stuck preview with no staff accounts to pick traps the
+  // viewer with no way out.
+  function isExit(path) {
+    return path === '/admin/preview/exit' || path === '/admin/dashboard';
+  }
   document.getElementById('openLiveDesk')?.addEventListener('click', () => openAccount('/admin/dashboard'));
   desk.addEventListener('click', event => {
     const link = event.target.closest('a[href]');
-    if (!link) return;
+    if (!link || link.target === '_blank') return;
+    if (isReadOnly(link.pathname) || isExit(link.pathname)) return;
     event.preventDefault();
     openAccount(link.pathname + link.search);
   });
-  desk.querySelector('.fd-filter').addEventListener('submit', event => {
+  desk.querySelector('.fd-filter')?.addEventListener('submit', event => {
+    const action = event.target.getAttribute('action') || window.location.pathname;
+    if (isReadOnly(action)) return;
     event.preventDefault();
     openAccount('/admin/dashboard?' + new URLSearchParams(new FormData(event.target)));
   });

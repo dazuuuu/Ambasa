@@ -1,14 +1,16 @@
 <?php
-/** @var array $parcel, array $items, float $total, bool $allPaid, bool $isSuperadmin */
+/** @var array $parcel, array $items, float $total, bool $allPaid, bool $isSuperadmin, array $buses */
 $statusLabels = [
     'in_transit' => 'In Transit', 'arrived' => 'Arrived — Awaiting Pickup',
     'picked_up' => 'Picked Up', 'lost' => 'Lost', 'refunded' => 'Refunded',
 ];
 $cancellable = in_array($parcel['status'], ['in_transit', 'arrived'], true);
+$dispatched = (bool) array_filter($items, fn($row) => $row['driver_received_at']);
+$received = (bool) array_filter($items, fn($row) => $row['driver_delivered_at']);
 ?>
 <div class="admin-card" style="margin-bottom:16px;">
   <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-    <div class="admin-card-title" style="margin:0;">Parcel information</div>
+    <div style="margin:0; font-size:0.82rem; font-weight:400; text-transform:none; letter-spacing:normal; color:var(--admin-text-soft);">Parcel information</div>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <a href="/admin/parcels/send" class="admin-btn" style="background:#3cb043; width:auto; padding:8px 14px; text-decoration:none;">Add parcel</a>
       <button type="button" class="admin-logout" style="width:auto; padding:8px 14px;" disabled title="Coming soon">Edit details</button>
@@ -66,11 +68,37 @@ $cancellable = in_array($parcel['status'], ['in_transit', 'arrived'], true);
   <div class="admin-row admin-row-2b" style="margin-bottom:16px;">
     <div>
       <strong>Dispatch items</strong>
-      <p style="color:var(--admin-text-soft); font-size:0.82rem;">Assign this consignment to a trip from Parcel &rsaquo; Dispatch Parcel.</p>
+      <?php if ($dispatched): ?>
+        <p style="color:var(--admin-text-soft); font-size:0.82rem; margin-top:6px;">Already dispatched.</p>
+      <?php else: ?>
+        <form method="post" action="/admin/parcels/dispatch" style="display:flex; gap:8px; margin-top:8px;">
+          <?= csrf_field() ?>
+          <input type="hidden" name="mode" value="van">
+          <?php foreach ($items as $item): ?>
+            <input type="hidden" name="parcel_ids[]" value="<?= (int) $item['id'] ?>">
+          <?php endforeach; ?>
+          <select name="bus_id" required style="flex:1;">
+            <option value="">Fleet</option>
+            <?php foreach ($buses as $bus): ?>
+              <option value="<?= (int) $bus['id'] ?>"><?= e($bus['name']) ?></option>
+            <?php endforeach; ?>
+          </select>
+          <button type="submit" class="admin-btn" style="background:#3cb043; width:auto; padding:9px 16px;">Dispatch</button>
+        </form>
+      <?php endif; ?>
     </div>
     <div>
       <strong>Receive dispatched items</strong>
-      <p style="color:var(--admin-text-soft); font-size:0.82rem;">Click on Receive Items to receive already dispatched items on this parcel</p>
+      <p style="color:var(--admin-text-soft); font-size:0.82rem; margin-top:6px;">Click on Receive Items to receive already dispatched items on this parcel</p>
+      <?php if ($dispatched && !$received): ?>
+        <form method="post" action="/admin/parcels/receive" style="margin-top:8px;">
+          <?= csrf_field() ?>
+          <?php foreach ($items as $item): ?>
+            <input type="hidden" name="parcel_ids[]" value="<?= (int) $item['id'] ?>">
+          <?php endforeach; ?>
+          <button type="submit" class="admin-btn" style="background:#3cb043; width:auto; padding:9px 16px;">Receive Items</button>
+        </form>
+      <?php endif; ?>
     </div>
   </div>
 
@@ -93,6 +121,22 @@ $cancellable = in_array($parcel['status'], ['in_transit', 'arrived'], true);
     </tbody>
   </table>
   </div>
+
+  <h3 class="parcel-section-title" style="margin-top:20px;">Issue items</h3>
+  <?php if ($parcel['status'] === 'picked_up'): ?>
+    <div style="background:#eaf1fb; border-radius:8px; padding:12px 16px; font-size:0.85rem;">This parcel has already been issued to the recipient.</div>
+  <?php elseif ($parcel['status'] === 'arrived'): ?>
+    <form method="post" action="/admin/parcels/<?= (int) $parcel['id'] ?>/pickup" style="display:flex; gap:8px; align-items:flex-end; flex-wrap:wrap; background:#eaf1fb; border-radius:8px; padding:14px 16px;">
+      <?= csrf_field() ?>
+      <div class="field" style="margin:0;">
+        <label>Recipient ID number</label>
+        <input type="text" name="id_number" required>
+      </div>
+      <button type="submit" class="admin-btn" style="width:auto; padding:9px 16px;">Issue</button>
+    </form>
+  <?php else: ?>
+    <div style="background:#eaf1fb; border-radius:8px; padding:12px 16px; font-size:0.85rem;">Please wait for this parcel to be received at the destination office first</div>
+  <?php endif; ?>
 </div>
 
 <?php if ($cancellable): ?>

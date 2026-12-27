@@ -64,7 +64,7 @@ final class ParcelBatch
         ];
     }
 
-    public static function save(PDO $db,array $batch,array $shared): array
+    public static function save(PDO $db,array $batch,array $shared,?array $expected=null): array
     {
         $insert = $db->prepare('INSERT INTO parcels
             (parcel_code, receipt_number, origin_office_id, destination_office_id, trip_id, group_token, waybill_number,
@@ -81,8 +81,17 @@ final class ParcelBatch
         $waybill = generate_waybill_number($shared['origin'], $shared['destination']);
         $db->beginTransaction();
         try {
+            if ($expected !== null) {
+                $trip=$db->prepare("SELECT route_id,office_id,arrival_office_id,bus_id,travel_date,status,origin,destination FROM trips WHERE id=? FOR UPDATE");
+                $trip->execute([$expected['trip_id']]);
+                $current=$trip->fetch();
+                if (!$current || $current['status']!=='scheduled' || $current['travel_date']<date('Y-m-d') ||
+                    $current['travel_date']!==$expected['travel_date'] || (int)$current['route_id']!==$expected['route_id'] ||
+                    (int)$current['office_id']!==$expected['office_id'] || (int)$current['arrival_office_id']!==$expected['arrival_office_id'] ||
+                    (int)$current['bus_id']!==$expected['bus_id'] || $current['origin']!==$expected['origin'] || $current['destination']!==$expected['destination']) throw new DomainException('Parcel trip changed. Review the registration again.');
+            }
             foreach ($batch['items'] as $item) {
-                $item['code'] = generate_parcel_code();
+                $item['code'] = generate_parcel_code((int) $shared['origin_office_id']);
                 $item['receipt'] = generate_parcel_receipt_number();
                 $insert->execute($item + $shared + [
                     'group_token'=>$groupToken,'waybill_number'=>$waybill,

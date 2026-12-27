@@ -17,7 +17,21 @@ $profilePage = function ($request) use ($requireAdmin) {
         exit('Account unavailable.');
     }
     $error = null;
-    if ($request->isPost()) {
+    if ($request->isPost() && ($request->body['_form'] ?? '') === 'name') {
+        if (!csrf_verify($request->body['_token'] ?? null)) {
+            http_response_code(419);
+            exit('Session expired.');
+        }
+        $name = trim((string) ($request->body['name'] ?? ''));
+        if ($name === '' || mb_strlen($name) > 100) {
+            $error = 'Enter a name up to 100 characters.';
+        } else {
+            $db->prepare('UPDATE admin_users SET name=? WHERE id=?')->execute([$name, $id]);
+            $_SESSION['admin_name'] = $name;
+            header('Location: /admin/profile?saved=1', true, 303);
+            exit;
+        }
+    } elseif ($request->isPost()) {
         if (!csrf_verify($request->body['_token'] ?? null)) {
             http_response_code(419);
             exit('Session expired.');

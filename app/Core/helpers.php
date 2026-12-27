@@ -26,7 +26,7 @@ if (!function_exists('asset_version')) {
     /** @param string $relativeToPublic e.g. "css/public.css" */
     function asset_version(string $relativeToPublic): string
     {
-        $path = BASE_PATH . '/public/assets/' . ltrim($relativeToPublic, '/');
+        $path = PUBLIC_PATH . '/assets/' . ltrim($relativeToPublic, '/');
 
         return (string) (@filemtime($path) ?: time());
     }
@@ -66,19 +66,19 @@ if (!function_exists('csrf_verify')) {
 
 if (!function_exists('generate_receipt_number')) {
     // One continuous counter across every office, never reassigned — the
-    // first booking anywhere is BC01, the next (whichever office books it)
-    // is BC02, and so on, growing past two digits naturally once it passes 99.
+    // first ticket anywhere is BTC0, the next (whichever office books it)
+    // is BTC1, and so on, growing naturally with no padding or reset.
     function generate_receipt_number(): string
     {
         $pdo = Database::connection();
         $pdo->prepare(
-            "INSERT INTO settings (setting_key, setting_value) VALUES ('booking_sequence', '1')
+            "INSERT INTO settings (setting_key, setting_value) VALUES ('booking_sequence', '0')
              ON DUPLICATE KEY UPDATE setting_value = CAST(setting_value AS UNSIGNED) + 1"
         )->execute();
         $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'booking_sequence'");
         $stmt->execute();
 
-        return 'BC' . str_pad((string) $stmt->fetchColumn(), 2, '0', STR_PAD_LEFT);
+        return 'BTC' . (string) $stmt->fetchColumn();
     }
 }
 
@@ -100,20 +100,27 @@ if (!function_exists('generate_pnr')) {
 }
 
 if (!function_exists('generate_parcel_code')) {
-    // One continuous counter across every office, not per-office — the first
-    // parcel booked anywhere is PR01, the next (whichever office books it)
-    // is PR02, and so on, growing past two digits naturally once it passes 99.
-    function generate_parcel_code(): string
+    // Each office counts its own parcels from 1 — sending office B is not a
+    // "continuation" of office A's numbering. The office's own abbreviation
+    // is folded into the code (parcel_code is globally UNIQUE) so two
+    // offices' first parcels never collide as the same code.
+    function generate_parcel_code(int $officeId): string
     {
         $pdo = Database::connection();
+        $key = 'parcel_sequence_office_' . $officeId;
         $pdo->prepare(
-            "INSERT INTO settings (setting_key, setting_value) VALUES ('parcel_sequence', '1')
+            "INSERT INTO settings (setting_key, setting_value) VALUES (:key, '1')
              ON DUPLICATE KEY UPDATE setting_value = CAST(setting_value AS UNSIGNED) + 1"
-        )->execute();
-        $stmt = $pdo->prepare("SELECT setting_value FROM settings WHERE setting_key = 'parcel_sequence'");
-        $stmt->execute();
+        )->execute(['key' => $key]);
+        $stmt = $pdo->prepare('SELECT setting_value FROM settings WHERE setting_key = :key');
+        $stmt->execute(['key' => $key]);
+        $seq = (int) $stmt->fetchColumn();
 
-        return 'PR' . str_pad((string) $stmt->fetchColumn(), 2, '0', STR_PAD_LEFT);
+        $nameStmt = $pdo->prepare('SELECT name FROM offices WHERE id = :id');
+        $nameStmt->execute(['id' => $officeId]);
+        $abbr = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', (string) $nameStmt->fetchColumn()), 0, 3));
+
+        return 'PR-' . ($abbr ?: 'OFF') . '-' . str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
     }
 }
 
@@ -143,6 +150,24 @@ if (!function_exists('money')) {
     function money($amount): string
     {
         return number_format((float) $amount, 0);
+    }
+}
+
+// A phone number shown with a direct-dial link and a one-tap "Copy" button —
+// used on conductor screens where a driver/conductor needs to call or text
+// a passenger without retyping the number by hand.
+if (!function_exists('phone_cc')) {
+    function phone_cc(?string $phone): string
+    {
+        if (!$phone) return '—';
+        $safe = e($phone);
+        return '<span style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;">'
+            . '<a href="tel:' . $safe . '">' . $safe . '</a>'
+            . '<button type="button" onclick="navigator.clipboard.writeText(\'' . $safe . '\');'
+            . 'this.textContent=\'Copied\';setTimeout(()=>this.textContent=\'Copy\',1500);" '
+            . 'style="border:1px solid var(--admin-border,#2a2d3d);background:#fff;border-radius:4px;'
+            . 'padding:1px 7px;font-size:0.68rem;cursor:pointer;">Copy</button>'
+            . '</span>';
     }
 }
 
@@ -266,6 +291,12 @@ if (!function_exists('conductorBackTo')) {
     function conductorBackTo(\App\Core\Request $request, string $default): string
     {
         $back = (string) $request->input('return', '');
-        return preg_match('~^/admin/conductor(?:/(?:passengers|parcels))?$~D', $back) ? $back : $default;
+        [$path, $query] = array_pad(explode('?', $back, 2), 2, '');
+        if (!preg_match('~^/admin/conductor(?:/(?:passengers|parcels|trip/[1-9][0-9]*))?$~D', $path)) return $default;
+        parse_str($query, $values);
+        foreach (array_intersect_key($values, array_flip(['date', 'from', 'to'])) as $value) {
+            if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value)) return $default;
+        }
+        return $back;
     }
 }

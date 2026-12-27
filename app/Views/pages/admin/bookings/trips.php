@@ -11,7 +11,7 @@ $hasOwnOffice = $hasOwnOffice ?? false;
   <form method="get" action="/admin/bookings" style="display:flex; gap:10px; align-items:end; flex-wrap:wrap;">
     <div class="field" style="margin:0;">
       <label for="travelDate">Date</label>
-      <input id="travelDate" type="date" name="date" value="<?= e($browseDate) ?>" min="<?= e(date('Y-m-d')) ?>">
+      <input id="travelDate" type="date" name="date" value="<?= e($browseDate) ?>">
     </div>
     <?php if (!$showAll): ?><input type="hidden" name="all" value="0"><?php endif; ?>
     <button type="submit" class="admin-btn">View trips on this date</button>
@@ -53,7 +53,6 @@ $hasOwnOffice = $hasOwnOffice ?? false;
         <tr style="text-align:left; font-size:0.72rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--admin-text-soft);">
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Office</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Route</th>
-          <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Bus</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Date</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Departs</th>
           <th style="padding:10px 8px; border-bottom:1px solid var(--admin-border);">Fare</th>
@@ -66,7 +65,6 @@ $hasOwnOffice = $hasOwnOffice ?? false;
           <tr style="font-size:0.85rem;">
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);"><?= e($t['office_name'] ?? '—') ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= e($t['origin']) ?> &rsaquo; <?= e($t['destination']) ?></td>
-            <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); color:var(--admin-text-soft);"><?= e($t['bus_name']) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= e(date('d M Y', strtotime($t['travel_date']))) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);"><?= e(date('H:i', strtotime($t['departure_time']))) ?></td>
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border);">KES <?= money($t['price']) ?></td>
@@ -74,9 +72,6 @@ $hasOwnOffice = $hasOwnOffice ?? false;
             <td style="padding:12px 8px; border-bottom:1px solid var(--admin-border); text-align:right; white-space:nowrap;">
               <a href="/admin/bookings/trip/<?= (int) $t['id'] ?>#seatMap" class="admin-btn" style="padding:6px 14px;">Book</a>
               <a href="/admin/travel-list?trip_id=<?= (int) $t['id'] ?>" class="admin-logout" style="width:auto; padding:6px 14px; text-decoration:none;">Travel List</a>
-              <?php if ($canAssignBus): ?>
-                <button type="button" class="admin-logout" style="width:auto; padding:6px 10px;" onclick="document.getElementById('tripAssignBus<?= (int) $t['id'] ?>').style.display='table-row';">Assign Bus</button>
-              <?php endif; ?>
               <?php if ($isSuperadmin): ?>
                 <button type="button" class="admin-logout" style="width:auto; padding:6px 10px;" onclick="document.getElementById('tripEdit<?= (int) $t['id'] ?>').style.display='table-row';">Edit</button>
                 <form method="post" action="/admin/bookings/trips/<?= (int) $t['id'] ?>/delete" style="display:inline;" onsubmit="return confirm('Delete this trip and its bookings?');">
@@ -86,27 +81,9 @@ $hasOwnOffice = $hasOwnOffice ?? false;
               <?php endif; ?>
             </td>
           </tr>
-          <?php if ($canAssignBus): ?>
-          <tr id="tripAssignBus<?= (int) $t['id'] ?>" style="display:none; background:var(--admin-bg-muted, rgba(127,127,127,0.04));">
-            <td colspan="8">
-              <form method="post" action="/admin/bookings/trips/<?= (int) $t['id'] ?>/assign-bus" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; padding:10px 0;">
-                <?= csrf_field() ?>
-                <div class="field" style="margin:0;">
-                  <label>Bus travelling today</label>
-                  <select name="bus_id" required>
-                    <?php foreach ($buses as $bus): ?>
-                      <option value="<?= (int) $bus['id'] ?>" <?= (int) $bus['id'] === (int) $t['bus_id'] ? 'selected' : '' ?>><?= e($bus['name']) ?></option>
-                    <?php endforeach; ?>
-                  </select>
-                </div>
-                <button type="submit" class="admin-btn">Save Assignment</button>
-              </form>
-            </td>
-          </tr>
-          <?php endif; ?>
           <?php if ($isSuperadmin): ?>
           <tr id="tripEdit<?= (int) $t['id'] ?>" style="display:none; background:var(--admin-bg-muted, rgba(127,127,127,0.04));">
-            <td colspan="8">
+            <td colspan="7">
               <form method="post" action="/admin/bookings/trips/<?= (int) $t['id'] ?>/edit" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; padding:10px 0;">
                 <?= csrf_field() ?>
                 <div class="field" style="margin:0;">

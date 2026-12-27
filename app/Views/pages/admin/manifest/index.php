@@ -72,19 +72,16 @@ $visLabel = ['both' => 'Online + Office', 'online' => 'Online only', 'office' =>
       <input type="hidden" name="route_id" value="<?= $routeId ?>">
       <input type="hidden" name="date" value="<?= e($date) ?>">
       <label class="field">Bus
-        <select name="bus_id" required onchange="
-          var opt = this.selectedOptions[0];
-          this.form.querySelector('[name=driver_staff_id]').value = opt ? opt.dataset.driver || '' : '';
-        ">
+        <select name="bus_id" required>
           <option value="">Select a bus…</option>
           <?php foreach ($buses as $bus): ?>
-            <option value="<?= (int) $bus['id'] ?>" data-driver="<?= (int) ($bus['driver_staff_id'] ?? 0) ?>">
+            <option value="<?= (int) $bus['id'] ?>">
               <?= e($bus['name']) ?> · <?= e($bus['plate_number']) ?>
             </option>
           <?php endforeach; ?>
         </select>
       </label>
-      <label class="field">Driver (auto-picked, can change)
+      <label class="field">Driver (must be picked manually — never assumed)
         <select name="driver_staff_id">
           <option value="">— None —</option>
           <?php foreach ($drivers as $driver): ?>

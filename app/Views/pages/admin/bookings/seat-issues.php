@@ -30,12 +30,19 @@
               <td><?= e($p['trip_label']) ?></td>
               <td><?= e($p['seat_label'] ?: $p['seat_number']) ?></td>
               <td>
-                <span style="color:<?= $p['reason'] === 'conflict' ? '#8a1f1f' : '#b96a28' ?>; font-weight:600;">
-                  <?= $p['reason'] === 'conflict' ? 'Seat conflict' : 'No real seat' ?>
+                <span style="color:<?= $p['reason'] === 'conflict' ? '#8a1f1f' : ($p['reason'] === 'relabeled' ? '#2158ba' : '#b96a28') ?>; font-weight:600;">
+                  <?= match ($p['reason']) { 'conflict' => 'Seat conflict', 'relabeled' => 'Seat label outdated', default => 'No real seat' } ?>
                 </span>
                 <div style="font-size:0.76rem; color:var(--admin-text-soft); max-width:260px;"><?= e($p['explanation']) ?></div>
               </td>
               <td style="white-space:nowrap;">
+                <?php if ($p['reason'] === 'relabeled'): ?>
+                  <form method="post" action="/admin/seat-issues/<?= (int) $p['id'] ?>/assign" style="display:inline-block; margin-right:6px;">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="seat_number" value="<?= (int) $p['seat_number'] ?>">
+                    <button type="submit" class="admin-btn" style="width:auto; padding:6px 12px; font-size:0.78rem;">Fix label</button>
+                  </form>
+                <?php else: ?>
                 <details style="display:inline-block; margin-right:6px;">
                   <summary class="admin-btn" style="display:inline-block; width:auto; padding:6px 12px; font-size:0.78rem; cursor:pointer;">Give a seat</summary>
                   <form method="post" action="/admin/seat-issues/<?= (int) $p['id'] ?>/assign"
@@ -50,6 +57,7 @@
                     Use the bus's internal seat number (not the letter) — check Switch Seat or Travel List for this trip to see which numbers are free.
                   </p>
                 </details>
+                <?php endif; ?>
                 <details style="display:inline-block;">
                   <summary class="admin-logout" style="display:inline-block; width:auto; padding:6px 12px; font-size:0.78rem; cursor:pointer; color:var(--admin-pink); border-color:var(--admin-pink);">Remove</summary>
                   <form method="post" action="/admin/seat-issues/<?= (int) $p['id'] ?>/remove"
@@ -65,6 +73,9 @@
             </tr>
           <?php endforeach; ?>
         </tbody>
+        <tfoot>
+          <tr><th colspan="7" style="text-align:right;">Total issues: <?= count($problems) ?></th></tr>
+        </tfoot>
       </table>
     </div>
   <?php endif; ?>

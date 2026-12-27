@@ -18,7 +18,7 @@ $actions = [
         ['Make a booking',$from > date('Y-m-d') ? '/admin/bookings?date='.$from : '/admin/bookings','plus'],
         ['Approve'.($pendingApprovals ? " ({$pendingApprovals})" : ''),'/admin/online-approvals','check'],
         ['Booking List','/admin/tickets','list'],
-        ['Passenger Manifest',$report('passengers'),'bus'],
+        ['Passenger Manifest','/admin/reports/manifest-trips','bus'],
         ['Travel List','/admin/travel-list?date='.$from,'sheet'],
     ],
     'Parcels'=>[

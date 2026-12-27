@@ -13,7 +13,7 @@ final class FrontdeskBooking
     {
         $excluded = $channel === 'online' ? 'office' : 'online';
         // A route can have several scheduled buses. Keep each trip ID and seat inventory.
-        $stmt = $db->prepare("SELECT t.*, b.name bus_name, b.plate_number, b.total_seats, b.seat_layout,
+        $stmt = $db->prepare("SELECT t.*, b.name bus_name, b.plate_number, COALESCE(b.total_seats,49) AS total_seats, b.seat_layout,
                 (SELECT GROUP_CONCAT(DISTINCT p.seat_number) FROM trip_passengers p
                  WHERE p.trip_id=t.id AND p.payment_status!='failed'
                  AND NOT (p.payment_status='pending' AND (
@@ -21,9 +21,9 @@ final class FrontdeskBooking
                    (p.channel='online' AND p.payment_method='manual' AND p.created_at < NOW() - INTERVAL 6 HOUR) OR
                    (p.channel='office' AND CONCAT(t.travel_date,' 15:00:00')<=NOW())
                  ))) occupied
-            FROM trips t JOIN buses b ON b.id=t.bus_id
+            FROM trips t LEFT JOIN buses b ON b.id=t.bus_id
             JOIN routes r ON r.id=t.route_id AND r.is_active=1 AND r.price>0
-            WHERE t.travel_date=? AND t.status='scheduled' AND t.price>0
+            WHERE t.travel_date=? AND (t.status='scheduled' OR t.travel_date < CURDATE()) AND t.price>0
               AND t.office_id=r.office_id AND t.arrival_office_id=r.arrival_office_id
               AND t.visibility != '{$excluded}'
             ORDER BY t.departure_time,t.id");

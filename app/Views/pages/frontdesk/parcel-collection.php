@@ -1,11 +1,15 @@
-<?php /** @var array $rows, string $date, array $offices */ ?>
+<?php /** @var array $rows, string $from, string $to, array $offices */ ?>
 <div class="admin-card">
   <div class="admin-card-title">Parcel Collection Report</div>
   <p style="color:var(--admin-text-soft); font-size:0.85rem;">Filter report for parcels collected at counter.</p>
   <form method="get" action="/admin/reports/parcel-collection" class="admin-row admin-row-2b" style="margin-bottom:16px;">
     <div class="field">
-      <label>Date</label>
-      <input type="date" name="date" value="<?= e($date) ?>">
+      <label>From</label>
+      <input type="date" name="from" value="<?= e($from) ?>">
+    </div>
+    <div class="field">
+      <label>To</label>
+      <input type="date" name="to" value="<?= e($to) ?>">
     </div>
     <button type="submit" class="admin-btn" style="width:auto; padding:9px 20px;">Search</button>
   </form>

@@ -9,7 +9,7 @@
         <p><?= e($match['item_name']) ?> · Recipient <?= e($match['recipient_name']) ?></p>
         <p>Sent <?= e($match['created_at']) ?></p>
       <?php else: ?>
-        <h2>Ticket <?= e($match['pnr'] ?? '') ?></h2>
+        <h2>Ticket <?= e($match['receipt_number'] ?? '') ?></h2>
         <p><?= e($match['passenger_name']) ?> · Seat <?= e($match['seat_label'] ?: $match['seat_number']) ?></p>
         <p><?= e($match['travel_date'].' '.substr($match['departure_time'],0,5)) ?> · <?= e(ucfirst($match['payment_status'])) ?></p>
       <?php endif; ?>

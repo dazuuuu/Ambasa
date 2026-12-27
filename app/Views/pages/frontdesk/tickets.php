@@ -1,16 +1,19 @@
 <?php if (isset($search)): ?>
-<?php $filters = ['q'=>$search] + ($travel ? ['date'=>$date,'trip_id'=>$tripId] : []); ?>
+<?php $filters = ['q'=>$search] + ($travel ? ['from'=>$from,'to'=>$to,'trip_id'=>$tripId] : []); ?>
 <form method="get" class="admin-card desk-row no-print">
   <?php if ($travel): ?>
-    <label>Travel date
-      <input type="date" name="date" value="<?= e($date) ?>" required onchange="this.form.elements.trip_id.value='0';this.form.requestSubmit()">
+    <label>From
+      <input type="date" name="from" value="<?= e($from) ?>" required>
+    </label>
+    <label>To
+      <input type="date" name="to" value="<?= e($to) ?>" required>
     </label>
     <label>Departure
       <select name="trip_id" onchange="this.form.requestSubmit()">
         <option value="0">All departures</option>
         <?php foreach ($trips as $run): ?>
           <option value="<?= (int)$run['id'] ?>" <?= $tripId===(int)$run['id'] ? 'selected' : '' ?>>
-            <?= e(substr($run['departure_time'],0,5).' · '.$run['origin'].' → '.$run['destination'].' · '.$run['bus_name']) ?>
+            <?= e(($run['travel_date'] ?? '').' '.substr($run['departure_time'],0,5).' · '.$run['origin'].' → '.$run['destination'].' · '.$run['bus_name']) ?>
           </option>
         <?php endforeach; ?>
       </select>
@@ -21,13 +24,13 @@
   </label>
   <button class="admin-btn"><?= $travel ? 'Show travel list' : 'Search my tickets' ?></button>
   <?php if ($travel): ?>
-    <a class="admin-logout" href="/admin/reports?tab=passengers&amp;from=<?= e($date) ?>&amp;to=<?= e($date) ?>&amp;trip_id=<?= $tripId ?>">Passenger Manifest</a>
+    <a class="admin-logout" href="<?= $tripId ? '/admin/reports/manifest/'.$tripId : '/admin/reports/manifest-trips?date='.e($from) ?>">Passenger Manifest</a>
     <button class="admin-logout" type="button" onclick="window.print()">Print</button>
   <?php endif; ?>
 </form>
 <?php endif; ?>
 <div class="admin-card">
-  <h2>My tickets<?= isset($trip) ? ' on this trip' : (!empty($travel) ? ' · '.e($date) : '') ?></h2>
+  <h2>My tickets<?= isset($trip) ? ' on this trip' : (!empty($travel) ? ' · '.e($from).' to '.e($to) : '') ?></h2>
   <?php if (isset($_GET['transferred'])): ?><p>Seat transferred. Use Notify to send the new passenger a trip reminder.</p><?php endif; ?>
   <table class="admin-table">
     <thead><tr><th>Passenger</th><th>Journey</th><th>Seat</th><th>Channel</th><th>Receipt</th><th>Paid</th><th class="no-print">Actions</th></tr></thead>
@@ -71,6 +74,15 @@
     <?php endforeach; ?>
     <?php if (!$passengers): ?><tr><td colspan="7">No matching tickets.</td></tr><?php endif; ?>
     </tbody>
+    <?php if ($passengers): $shown = array_slice($passengers,0,isset($page)?50:null); ?>
+    <tfoot>
+      <tr>
+        <th colspan="5" style="text-align:right;">Total (<?= count($shown) ?>)</th>
+        <th>KES <?= number_format(array_sum(array_column($shown,'amount_paid')),2) ?></th>
+        <th class="no-print"></th>
+      </tr>
+    </tfoot>
+    <?php endif; ?>
   </table>
   <?php if (isset($page) && $page>1): ?><a href="?<?= e(http_build_query($filters+['page'=>$page-1])) ?>">Previous</a><?php endif; ?>
   <?php if (isset($page) && count($passengers)>50): ?><a href="?<?= e(http_build_query($filters+['page'=>$page+1])) ?>">Next</a><?php endif; ?>

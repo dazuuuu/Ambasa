@@ -392,7 +392,9 @@ $router->post('/book/{trip}/passengers', function ($request, $params) use ($find
             'parcel_count' => ($i === 0 && $parcelNames) ? count($parcelNames) : null,
             'amount' => $selection['fare'] ?? $trip['price'],
             'receipt' => generate_receipt_number(),
-            'pnr' => generate_pnr(),
+            // PNR is a parcel tracking reference, not a ticket code — only a
+            // passenger actually carrying a parcel with their seat gets one.
+            'pnr' => ($i === 0 && $hasParcel && $parcelNames) ? generate_parcel_code((int) $trip['office_id']) : null,
             'pickup_point' => $pickupPoint,
             'group_token' => $groupToken,
             'dropoff_office_id' => $selection['dropoff_office_id'] ?? null,

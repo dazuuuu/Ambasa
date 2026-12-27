@@ -8,7 +8,7 @@ $segmentQuery = http_build_query(['pickup'=>$schedule['pickup'],'dropoff'=>$sche
 <?php if (isset($_GET['unavailable'])): ?><p role="alert">That departure is unavailable for this journey. Choose another departure.</p><?php endif; ?>
 <form autocomplete="off" id="deskJourney" class="fd-journey" action="/admin/bookings" method="get">
   <label>Travel date
-    <input type="date" name="date" value="<?= e($browseDate) ?>" min="<?= date('Y-m-d') ?>" required>
+    <input type="date" name="date" value="<?= e($browseDate) ?>" required>
   </label>
   <label>Pickup point
     <select name="pickup" <?= !$schedule['pickups'] ? 'disabled' : '' ?>>
@@ -50,7 +50,7 @@ $segmentQuery = http_build_query(['pickup'=>$schedule['pickup'],'dropoff'=>$sche
         <td><?= e(date('h:i A',strtotime($run['time']))) ?><small>KES <?= App\Services\RouteStops::formatFare($run['fare']) ?></small></td>
         <td>
           <?= (int)$run['available'] ?> seats available
-          <a class="fd-manifest" target="_blank" rel="noopener" href="/admin/reports?tab=passengers&amp;from=<?= e($browseDate) ?>&amp;to=<?= e($browseDate) ?>&amp;trip_id=<?= $id ?>">View Manifest</a>
+          <a class="fd-manifest" href="/admin/reports/manifest/<?= $id ?>">View Manifest</a>
         </td>
       </tr>
     <?php endforeach; ?>

@@ -11,6 +11,15 @@ namespace App\Support;
  */
 class BusLayout
 {
+    // A seat is the staff seat either because it's explicitly flagged (a
+    // layout already decoded by this class), or — the only way a raw,
+    // freshly-posted layout from the admin seat labeller marks one, since
+    // that form never sends a `staff` key — because its label reads "STF".
+    public static function isStaffSeat(array $seat): bool
+    {
+        return !empty($seat['staff']) || strcasecmp(trim((string) ($seat['label'] ?? '')), 'STF') === 0;
+    }
+
     /** @return array{rows:int, cols:int, seats: array<int, array{number:int,label:string,row:int,col:int,vip:bool}>} */
     public static function decode(?string $json, int $totalSeats): array
     {
@@ -21,7 +30,7 @@ class BusLayout
                 $seats = [];
                 foreach (array_values($data['seats']) as $i => $seat) {
                     $label = (string) ($seat['label'] ?? ($i + 1));
-                    $staff = !empty($seat['staff']) || strcasecmp(trim($label), 'STF') === 0;
+                    $staff = self::isStaffSeat($seat);
                     $seats[] = [
                         'number' => $i + 1,
                         'label' => $label,

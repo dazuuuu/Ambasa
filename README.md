@@ -43,3 +43,38 @@ entire document root and would dump `app/`, `config/`, `bootstrap/` back inside
 Keep production secrets in the server's `.env` (outside the web root), not in Git.
 The local `.env` file is ignored; `.env.example` documents the required variable
 names without real values.
+
+## Ambasa AI dashboard assistant
+
+Ambasa AI is available on authenticated staff dashboards. Its PHP endpoint is
+`POST /admin/ai/chat`; the browser supplies the existing CSRF token. Conversation
+history and pending confirmations are session-owned and expire after 24 hours of
+inactivity and five minutes respectively.
+
+Configure the private application environment using the variables in
+`.env.example`:
+
+- `AMBASA_AI_ENABLED` enables the dashboard widget.
+- `AMBASA_AI_API_KEY` is the OpenAI API key. Keep the actual value out of Git.
+- `AMBASA_AI_ENDPOINT` and `AMBASA_AI_MODEL` select the OpenAI Responses endpoint and model.
+- `AMBASA_AI_REASONING_EFFORT` controls reasoning depth (default: low).
+
+With no provider key, the widget identifies itself as local mode and supports
+predefined operational queries, guidance and confirmed actions using the same
+account-scoped database tools. With a key configured, conversational requests
+use GPT-6.2 Sol and strict function calling through the OpenAI Responses API.
+The model selects an authorized workflow or tool; the PHP services provide
+verified navigation, numerical results and confirmation details. Booking and parcel confirmation forms submit
+personal details directly to PHP.
+
+Run the AI integration test using an isolated MySQL test database:
+
+```bash
+TEST_MYSQL_DSN='mysql:host=127.0.0.1;dbname=ambasa_test' \
+TEST_MYSQL_USER=your_test_user TEST_MYSQL_PASSWORD=your_test_password \
+php tests/Integration/AmbasaAI.php
+```
+
+The test creates connection-local fixtures, checks scope and confirmed actions,
+and verifies the provider tool-call protocol using an injected test transport.
+An actual OpenAI request requires a configured API key and API access.

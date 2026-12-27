@@ -17,44 +17,12 @@
  *     trips yet (generate_trips_for_date()).
  */
 
-/**
- * Which bus actually runs a route on a given date. A route can have an
- * ordered rotation of buses (route_bus_rotation) instead of a single fixed
- * bus — e.g. two buses alternate the Nairobi->Moyale run every other day so
- * the fleet keeps moving without anyone re-assigning buses by hand. With no
- * rotation configured, the route's own bus_id is used as before.
- */
-function resolve_bus_for_route(PDO $pdo, array $route, string $travelDate): int
-{
-    $stmt = $pdo->prepare('SELECT bus_id FROM route_bus_rotation WHERE route_id = :route_id ORDER BY position ASC');
-    $stmt->execute(['route_id' => $route['id']]);
-    $rotation = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
-
-    if (empty($rotation)) {
-        return (int) $route['bus_id'];
-    }
-
-    // A fixed epoch so the same date always maps to the same bus, regardless
-    // of when this runs.
-    $daysSinceEpoch = (int) floor((strtotime($travelDate) - strtotime('2026-01-01')) / 86400);
-    $index = $daysSinceEpoch % count($rotation);
-    if ($index < 0) {
-        $index += count($rotation);
-    }
-
-    return $rotation[$index];
-}
-
 function create_trip_for_route_date(PDO $pdo, array $route, string $travelDate): bool
 {
-    // Never generate for inactive, unpriced, or bus-less routes.
+    // Never generate for inactive or unpriced routes. A route with no bus
+    // assigned is fine — the trip is created without one; a real vehicle is
+    // assigned later via Assign Bus.
     if ((int) ($route['is_active'] ?? 0) !== 1 || (float) ($route['price'] ?? 0) <= 0) {
-        return false;
-    }
-
-    $busExists = $pdo->prepare('SELECT id FROM buses WHERE id = :id LIMIT 1');
-    $busExists->execute(['id' => (int) $route['bus_id']]);
-    if (!$busExists->fetch()) {
         return false;
     }
 
@@ -65,7 +33,9 @@ function create_trip_for_route_date(PDO $pdo, array $route, string $travelDate):
         return false;
     }
 
-    $busId = resolve_bus_for_route($pdo, $route, $travelDate);
+    // A newly generated trip never has a bus baked in — staff assign the
+    // real vehicle by hand once it's known.
+    $busId = null;
 
     $pdo->prepare(
         'INSERT INTO trips (bus_id, office_id, arrival_office_id, route_id, origin, destination, travel_date, departure_time, price, status)

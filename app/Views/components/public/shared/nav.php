@@ -5,7 +5,7 @@ $activePage = $activePage ?? '';
 <header class="site-header" id="siteHeader">
   <div class="container">
     <nav class="navbar">
-      <?php $logoPath = \App\Services\Website::logo(); $logoVersion = @filemtime(BASE_PATH . '/public' . $logoPath) ?: time(); ?>
+      <?php $logoPath = \App\Services\Website::logo(); $logoVersion = @filemtime(PUBLIC_PATH . $logoPath) ?: time(); ?>
       <a href="/" class="brand"><img src="<?= e($logoPath) ?>?v=<?= $logoVersion ?>" alt="Ambasa Liner" style="max-width:min(42vw,240px);object-fit:contain"></a>
       <ul class="nav-links" id="navLinks">
         <li><a href="/" class="<?= $activePage === 'home' ? 'active' : '' ?>">Home</a></li>

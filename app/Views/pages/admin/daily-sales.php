@@ -103,3 +103,78 @@ $renderCells = static function (array $row) use ($columns): void {
 <?php if (!$payments): ?>
   <p class="sales-info">Seat Transfer counts transfers without adding a fare.</p>
 <?php endif; ?>
+<?php if (isset($dailyBookings)): ?>
+  <div class="admin-card" style="margin-top:16px;">
+    <div class="admin-card-title" style="margin-bottom:10px;">Per-booking breakdown</div>
+    <?php if (empty($dailyBookings['office']) && empty($dailyBookings['online'])): ?>
+      <p style="color:var(--admin-text-soft); font-size:0.88rem;">No bookings match these filters.</p>
+    <?php endif; ?>
+    <?php foreach ($dailyBookings['office'] as $officeName => $agents): ?>
+      <div class="admin-card-title" style="font-size:.95rem;margin:16px 0 8px;"><?= e($officeName) ?></div>
+      <?php foreach ($agents as $agentName => $rows): ?>
+        <div style="font-size:.82rem;font-weight:700;color:var(--admin-text-soft);text-transform:uppercase;letter-spacing:.04em;margin:10px 0 6px;"><?= e($agentName) ?> (<?= count($rows) ?>)</div>
+        <div style="overflow-x:auto;">
+        <table class="admin-table" style="margin:0 0 10px;">
+          <thead><tr><th>Passenger</th><th>Route</th><th>Pickup</th><th>Dropoff</th><th>Bus</th><th>Travel Date</th><th>Seat</th><th>Amount</th><th>Payment</th><th></th></tr></thead>
+          <tbody>
+            <?php foreach ($rows as $b): ?>
+              <tr>
+                <td><?= e($b['passenger_name']) ?></td>
+                <td><?= e($b['origin']) ?> &rsaquo; <?= e($b['destination']) ?></td>
+                <td><?= e($b['pickup_point']) ?></td>
+                <td><?= e($b['dropoff_point']) ?></td>
+                <td><?= e($b['bus_name']) ?></td>
+                <td><?= e(date('d M Y', strtotime($b['travel_date']))) ?></td>
+                <td><?= e($b['seat_label'] ?: $b['seat_number']) ?></td>
+                <td>KES <?= money($b['amount_paid']) ?></td>
+                <td><?= $b['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?></td>
+                <td><a href="/admin/receipt/ticket/<?= (int) $b['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colspan="7" style="text-align:right;">Total (<?= count($rows) ?>)</th>
+              <th>KES <?= money(array_sum(array_column($rows,'amount_paid'))) ?></th>
+              <th colspan="2"></th>
+            </tr>
+          </tfoot>
+        </table>
+        </div>
+      <?php endforeach; ?>
+    <?php endforeach; ?>
+    <?php if (!empty($dailyBookings['online'])): ?>
+      <div class="admin-card-title" style="font-size:.95rem;margin:16px 0 8px;">Online</div>
+      <?php foreach ($dailyBookings['online'] as $route => $rows): ?>
+        <div style="font-size:.82rem;font-weight:700;color:var(--admin-text-soft);text-transform:uppercase;letter-spacing:.04em;margin:10px 0 6px;"><?= e($route) ?> (<?= count($rows) ?>)</div>
+        <div style="overflow-x:auto;">
+        <table class="admin-table" style="margin:0 0 10px;">
+          <thead><tr><th>Passenger</th><th>Pickup</th><th>Dropoff</th><th>Bus</th><th>Travel Date</th><th>Seat</th><th>Amount</th><th>Payment</th><th></th></tr></thead>
+          <tbody>
+            <?php foreach ($rows as $b): ?>
+              <tr>
+                <td><?= e($b['passenger_name']) ?></td>
+                <td><?= e($b['pickup_point']) ?></td>
+                <td><?= e($b['dropoff_point']) ?></td>
+                <td><?= e($b['bus_name']) ?></td>
+                <td><?= e(date('d M Y', strtotime($b['travel_date']))) ?></td>
+                <td><?= e($b['seat_label'] ?: $b['seat_number']) ?></td>
+                <td>KES <?= money($b['amount_paid']) ?></td>
+                <td><?= $b['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?></td>
+                <td><a href="/admin/receipt/ticket/<?= (int) $b['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colspan="6" style="text-align:right;">Total (<?= count($rows) ?>)</th>
+              <th>KES <?= money(array_sum(array_column($rows,'amount_paid'))) ?></th>
+              <th colspan="2"></th>
+            </tr>
+          </tfoot>
+        </table>
+        </div>
+      <?php endforeach; ?>
+    <?php endif; ?>
+  </div>
+<?php endif; ?>

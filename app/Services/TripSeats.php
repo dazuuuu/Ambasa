@@ -22,7 +22,7 @@ final class TripSeats
     {
         if (!$db->inTransaction()) throw new \LogicException('Seat checks require a transaction.');
         $stmt = $db->prepare('SELECT t.bus_id, t.status, t.locked_seats, t.locked_seats_comment, t.locked_seats_groups,
-            b.total_seats, b.seat_layout FROM trips t JOIN buses b ON b.id=t.bus_id WHERE t.id=? FOR UPDATE');
+            COALESCE(b.total_seats,49) AS total_seats, b.seat_layout FROM trips t LEFT JOIN buses b ON b.id=t.bus_id WHERE t.id=? FOR UPDATE');
         $stmt->execute([$id]);
         $trip = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$trip || count($seats) !== count(array_unique($seats))) return false;

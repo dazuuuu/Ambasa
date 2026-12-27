@@ -7,6 +7,7 @@ if (($previewRole ?? $_SESSION['admin_account_type'] ?? '') === 'conductor') {
     return;
 }
 $preview = isset($previewRole);
+$operators = $operators ?? [];
 $adminName = $adminName ?? $_SESSION['admin_name'] ?? 'Front Desk';
 $activeNav = $activeNav ?? '';
 $home = $activeNav === 'dashboard';
@@ -20,6 +21,7 @@ $section = match ($activeNav) {
 $parcelLinks = [
     'Add Parcel'=>'/admin/parcels/send', 'Parcel List'=>'/admin/parcels', 'Item Prices'=>'/admin/parcels/item-prices',
     'Loading Sheet'=>'/admin/reports?tab=loading', 'Dispatch Parcel'=>'/admin/parcels/waiting',
+    'Dispatch'=>'/admin/parcels/dispatch',
     'Receive Parcel'=>'/admin/parcels/receive', 'Luggage'=>'/admin/luggage',
 ];
 $reportPermissions = (string) ($_SESSION['admin_report_permissions'] ?? '');
@@ -31,7 +33,7 @@ foreach (\App\Services\FrontdeskReport::TILES as $slug => [$label, $url]) {
 $menus = [
     'dashboard'=>['Dashboard','home',[]],
     'ticketing'=>['Ticketing','tag',['Bookings'=>'/admin/booking-list','Staff Seats'=>'/admin/staff-seats',
-        'Travel List'=>'/admin/travel-list','Passenger Manifest'=>'/admin/reports?tab=passengers']],
+        'Travel List'=>'/admin/travel-list','Passenger Manifest'=>'/admin/reports/manifest-trips']],
     'approve'=>['Approve','check',[]],
     'parcel'=>['Parcel','bag',$parcelLinks],
     'reports'=>['Reports','chart',$reportLinks],
@@ -153,6 +155,23 @@ if (!$preview) {
   <?= $content ?>
 </main>
 </div>
+<div id="receiptModalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;" onclick="if(event.target===this)closeReceiptModal()">
+  <div style="background:#fff;max-width:95vw;width:480px;max-height:92vh;margin:3vh auto;border-radius:8px;overflow:hidden;position:relative;">
+    <button type="button" onclick="closeReceiptModal()" style="position:absolute;top:6px;right:8px;z-index:2;background:none;border:none;font-size:1.4rem;line-height:1;cursor:pointer;color:#333;">&times;</button>
+    <iframe id="receiptModalFrame" src="about:blank" style="width:100%;height:92vh;border:0;"></iframe>
+  </div>
+</div>
+<script>
+function openReceiptModal(url) {
+  document.getElementById('receiptModalFrame').src = url;
+  document.getElementById('receiptModalOverlay').style.display = 'block';
+  return false;
+}
+function closeReceiptModal() {
+  document.getElementById('receiptModalOverlay').style.display = 'none';
+  document.getElementById('receiptModalFrame').src = 'about:blank';
+}
+</script>
 <script>
 const frontdeskMenus = document.querySelectorAll('.fd-menu');
 document.addEventListener('click', event => {
@@ -166,6 +185,8 @@ document.addEventListener('keydown', event => {
   }
 });
 </script>
+<script src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 <script src="/assets/js/admin/shell.js?v=<?= asset_version('js/admin/shell.js') ?>"></script>
+<?php if (!isset($previewRole)): ?><?= component('ai/assistant-widget') ?><?php endif; ?>
 </body>
 </html>

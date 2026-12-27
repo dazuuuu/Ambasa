@@ -17,6 +17,18 @@ final class ExpenseLedger
             && checkdate((int)substr($day,5,2),(int)substr($day,8),(int)substr($day,0,4));
     }
 
+    // True once ANY frontdesk's cash has been collected for this calendar
+    // day, anywhere — at that point the whole day's till is considered
+    // closed, so no frontdesk account should take new money for a trip
+    // travelling that same day. Future-dated (overnight/advance) bookings
+    // are unaffected; this only ever looks at $day itself.
+    public static function dayLocked(PDO $db, string $day): bool
+    {
+        $q = $db->prepare("SELECT 1 FROM frontdesk_sales_confirmations WHERE sale_date = :day AND status = 'collected' LIMIT 1");
+        $q->execute(['day' => $day]);
+        return (bool) $q->fetchColumn();
+    }
+
     public static function office(PDO $db,int $user): ?array
     {
         $query = $db->prepare("SELECT o.id,o.name,o.main_location,u.account_type FROM admin_users u
@@ -123,6 +135,47 @@ final class ExpenseLedger
     }
 
     // Zero denotes all offices. A missing assignment must never grant all-office access.
+    public static function collectionData(PDO $db,int $office,int $seller,string $day): array
+    {
+        if (!self::validDay($day)) throw new DomainException('Choose a valid collection date.');
+        $ledger=self::records($db,$office,$seller,$day,$day);
+        $report=UserSales::report($db,$day,$day,$seller,$office);
+        $dailyStaffSales=[];
+        foreach ($report['groups'] as $users) foreach ($users as $user) {
+            if (($user['account_type'] ?? '')!=='frontdesk') continue;
+            $dailyStaffSales[]=[
+                'main_location'=>$user['main_location'],'office_id'=>$user['office_id'],
+                'staff_id'=>$user['id'],'name'=>$user['name'],'office_name'=>$user['office'] ?: 'Not assigned',
+                'ticket_sales'=>$user['tickets'],'parcel_sales'=>$user['parcels'],
+                'extra_sales'=>$user['extras'] ?? 0,'grand_total'=>$user['sales'],
+            ];
+        }
+        $query=$db->prepare("SELECT c.*,collector.name collected_by_name
+            FROM frontdesk_sales_confirmations c LEFT JOIN admin_users collector ON collector.id=c.collected_by
+            WHERE c.sale_date=? AND (?=0 OR c.office_id=?) AND (?=0 OR c.staff_id=?)");
+        $query->execute([$day,$office,$office,$seller,$seller]);
+        return compact('dailyStaffSales','ledger')+['salesConfirmations'=>$query->fetchAll()];
+    }
+
+    public static function collectionAmounts(array $sale,?array $confirmation,array $costs): array
+    {
+        $closed=($confirmation['status'] ?? '')==='collected';
+        $gross=$closed?(float)$confirmation['grand_total']:(float)$sale['grand_total'];
+        $deduction=$closed?(float)$confirmation['approved_expenses']:($costs['approved'] ?? 0)/100;
+        $net=$closed?(float)($confirmation['net_collected'] ?? $gross):round($gross-$deduction,2);
+        $tickets=$closed?(float)$confirmation['ticket_sales']:(float)$sale['ticket_sales'];
+        $parcels=$closed?(float)$confirmation['parcel_sales']:(float)$sale['parcel_sales'];
+        $status=match(true) {
+            $closed=>'collected',
+            !empty($costs['pending'])=>'review_expenses',
+            $net<0=>'expenses_exceed_sales',
+            $gross<=0=>'no_sales',
+            (bool)$confirmation=>'confirmed',
+            default=>'unconfirmed',
+        };
+        return compact('closed','gross','deduction','net','tickets','parcels','status');
+    }
+
     public static function records(PDO $db, int $office, int $seller, string $from, string $to): array
     {
         $where = ['e.expense_date BETWEEN ? AND ?'];

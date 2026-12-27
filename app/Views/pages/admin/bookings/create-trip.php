@@ -13,9 +13,9 @@ $routes = $routes ?? [];
   <form method="post" action="/admin/bookings/trips">
     <?= csrf_field() ?>
     <div class="field" style="margin-bottom:16px;">
-      <label>Bus</label>
-      <select name="bus_id" required>
-        <option value="">Select a bus</option>
+      <label>Bus (optional — leave blank to book now, assign the vehicle later)</label>
+      <select name="bus_id">
+        <option value="">No vehicle yet</option>
         <?php foreach ($buses as $b): ?>
           <option value="<?= (int) $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['plate_number']) ?>)</option>
         <?php endforeach; ?>

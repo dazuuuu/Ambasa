@@ -15,6 +15,11 @@ A conductor's login account — username and password — is created by a
 superadmin/admin/manager inside the office system, under
 **Staff → Conductors**. There is no separate signup for the app.
 
+**This API never exposes money.** No fares, prices, amounts, payment
+status, revenue or sales figures appear anywhere in it — a conductor's job
+is what happens on the bus (who's on board, what's loaded), not finances.
+Collecting an outstanding fare balance is an office-side action only.
+
 ## How the two workflows work end to end
 
 **Passengers:** for every passenger on the conductor's assigned bus, the
@@ -76,7 +81,9 @@ Response `200`:
 ```json
 {
   "token": "a94f...64 hex chars...",
-  "expires_at": "2027-01-20 10:00:00",
+  "expires_at": "2026-12-27 10:00:00",
+  "refresh_token": "b71c...64 hex chars...",
+  "refresh_expires_at": "2027-03-26 10:00:00",
   "conductor": { "id": 11, "name": "Karanja Mwangi" },
   "bus": { "id": 4, "name": "Bus 4", "plate_number": "KDA 123B" }
 }
@@ -95,7 +102,40 @@ Store `token` on the device and send it on every other request:
 Authorization: Bearer a94f...64 hex chars...
 ```
 
-Tokens expire 30 days after login — log in again once expired (`401`).
+`token` is a **short-lived access token — it expires after 24 hours.** Store
+`refresh_token` too; use it to get a new `token` (see below) instead of
+asking the conductor to log in again every day.
+
+### Refresh the access token
+
+```
+POST /api/v1/conductor/refresh
+```
+Body:
+```json
+{ "refresh_token": "b71c...64 hex chars..." }
+```
+Response `200` — a brand new access token **and** a new refresh token (the
+old refresh token stops working the moment this call succeeds, so always
+overwrite both stored values with the response):
+```json
+{
+  "token": "c82d...64 hex chars...",
+  "expires_at": "2026-12-28 10:00:00",
+  "refresh_token": "d93e...64 hex chars...",
+  "refresh_expires_at": "2027-03-27 10:00:00"
+}
+```
+Response `401` if the refresh token is wrong, already used, or has expired
+(90 days since it was issued) — log in again with username/password in that
+case:
+```json
+{ "error": "Invalid or expired refresh token." }
+```
+
+No password is needed for this call — call it proactively (e.g. once a day,
+or right after any request comes back `401`) so the conductor is never
+dropped back to the login screen while their refresh token is still valid.
 
 ### Logout
 
@@ -259,7 +299,6 @@ Response `200`:
       "recipient_name": "Hassan Ali",
       "recipient_phone": "0733444555",
       "destination_office_id": 3,
-      "payment_status": "paid",
       "conductor_loaded_at": null,
       "conductor_arrived_at": null
     }

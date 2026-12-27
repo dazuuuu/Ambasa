@@ -1,4 +1,6 @@
-<?php /** @var array $trips, bool $linked, array|null $bus */ ?>
+<?php /** @var array $trips, bool $linked, array|null $bus, bool $allRoutes */
+$allRoutes = $allRoutes ?? false;
+?>
 <?php if ($bus): ?>
   <div class="admin-card" style="display:flex;align-items:center;gap:12px;">
     <div style="width:40px;height:40px;border-radius:10px;background:#2f5fdb;display:flex;align-items:center;justify-content:center;flex:none;">
@@ -13,6 +15,10 @@
       <a href="/admin/conductor/parcels" class="admin-btn" style="width:auto;padding:8px 14px;text-decoration:none;font-size:.82rem;">All parcels</a>
     </div>
   </div>
+<?php elseif ($allRoutes): ?>
+  <div class="admin-card" style="color:var(--admin-text-soft);font-size:.85rem;">
+    Not crewing a specific bus — showing every route's trips today. Pick any one below to open its real manifest.
+  </div>
 <?php endif; ?>
 
 <div class="admin-card">
@@ -22,15 +28,16 @@
       This account isn't linked to a staff record yet, so no bus assignment could be found. Ask a superadmin to check it.
     </p>
   <?php elseif (empty($trips)): ?>
-    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No trips assigned to you today.</p>
+    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No trips scheduled today.</p>
   <?php else: ?>
     <div style="overflow-x:auto;">
     <table class="admin-table">
-      <thead><tr><th>Route</th><th>Departs</th><th>Passengers</th><th>Parcels</th><th></th></tr></thead>
+      <thead><tr><th>Route</th><?php if ($allRoutes): ?><th>Bus</th><?php endif; ?><th>Departs</th><th>Passengers</th><th>Parcels</th><th></th></tr></thead>
       <tbody>
         <?php foreach ($trips as $t): ?>
           <tr>
             <td><?= e($t['origin']) ?> &rsaquo; <?= e($t['destination']) ?></td>
+            <?php if ($allRoutes): ?><td><?= e($t['bus_name']) ?> (<?= e($t['plate_number']) ?>)</td><?php endif; ?>
             <td><?= e(date('H:i', strtotime($t['departure_time']))) ?></td>
             <td><?= (int) $t['passenger_count'] ?></td>
             <td><?= (int) $t['parcel_count'] ?></td>

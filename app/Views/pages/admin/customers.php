@@ -55,6 +55,14 @@ foreach ($customers as $customer) {
               </tr>
             <?php endforeach; ?>
           </tbody>
+          <tfoot>
+            <tr><th colspan="2" style="text-align:right;">Total</th>
+              <th><?= array_sum(array_column($rows,'trips')) ?></th>
+              <th><?= array_sum(array_column($rows,'parcels_sent')) ?></th>
+              <th><?= array_sum(array_column($rows,'parcels_received')) ?></th>
+              <th><?= number_format(array_sum(array_column($rows,'total_spent')),2) ?></th>
+            </tr>
+          </tfoot>
         </table>
       </div>
     </section>

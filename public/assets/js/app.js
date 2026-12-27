@@ -118,3 +118,43 @@ document.querySelectorAll('input[type="password"][data-reveal]').forEach(input =
   input.before(wrapper);
   wrapper.append(input, button);
 });
+
+// Receipt/ticket links open inline on the same page instead of a new tab;
+// a Print button in the overlay prints just that receipt.
+(() => {
+  let overlay;
+  function openReceipt(url) {
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;flex-direction:column;';
+      const bar = document.createElement('div');
+      bar.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;padding:10px 14px;background:#1a1a1a;';
+      const printBtn = document.createElement('button');
+      printBtn.type = 'button';
+      printBtn.textContent = '🖨 Print';
+      printBtn.style.cssText = 'padding:8px 18px;border:none;border-radius:6px;background:#d33;color:#fff;cursor:pointer;font-size:0.9rem;';
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.textContent = 'Close';
+      closeBtn.style.cssText = 'padding:8px 18px;border:none;border-radius:6px;background:#444;color:#fff;cursor:pointer;font-size:0.9rem;';
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'flex:1;width:100%;border:none;background:#fff;';
+      printBtn.addEventListener('click', () => frame.contentWindow?.print());
+      closeBtn.addEventListener('click', () => overlay.remove());
+      overlay.addEventListener('click', event => { if (event.target === overlay) overlay.remove(); });
+      document.addEventListener('keydown', event => { if (event.key === 'Escape' && overlay?.isConnected) overlay.remove(); });
+      bar.append(printBtn, closeBtn);
+      overlay.append(bar, frame);
+      overlay.frame = frame;
+    }
+    overlay.frame.src = url;
+    document.body.appendChild(overlay);
+  }
+
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href*="/receipt/"]');
+    if (!link) return;
+    event.preventDefault();
+    openReceipt(link.href);
+  });
+})();

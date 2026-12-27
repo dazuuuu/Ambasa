@@ -9,7 +9,16 @@
     </div>
   </div>
   <?php if ($error): ?><p role="alert" class="admin-auth-error"><?= e($error) ?></p>
-  <?php elseif (isset($_GET['saved'])): ?><p role="status">Profile picture updated.</p><?php endif; ?>
+  <?php elseif (isset($_GET['saved'])): ?><p role="status">Profile updated.</p><?php endif; ?>
+  <form method="post" action="/admin/profile" style="margin-bottom:20px;">
+    <?= csrf_field() ?>
+    <input type="hidden" name="_form" value="name">
+    <div class="field">
+      <label for="profileName">Your name</label>
+      <input id="profileName" type="text" name="name" value="<?= e($profile['name']) ?>" maxlength="100" required>
+    </div>
+    <button class="admin-btn">Save name</button>
+  </form>
   <form method="post" action="/admin/profile" enctype="multipart/form-data">
     <?= csrf_field() ?>
     <div class="field">

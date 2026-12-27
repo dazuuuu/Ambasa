@@ -1,7 +1,11 @@
 <?php
 $deskSale = ($_SESSION['admin_account_type'] ?? '') === 'frontdesk';
-$run = $deskSale ? ($schedule['runs'][$trip['id']] ?? null) : null;
-$canLock = $trip['status'] === 'scheduled' && \App\Services\TripSeats::canLock();
+// A trip whose travel date has passed: seat map stays visible (for the
+// hover-to-identify-a-passenger lookup and the table below) but nothing on
+// this page can sell, reserve or lock a seat on it any more.
+$isPast = $isPast ?? (($trip['travel_date'] ?? date('Y-m-d')) < date('Y-m-d'));
+$run = ($deskSale && !$isPast) ? ($schedule['runs'][$trip['id']] ?? null) : null;
+$canLock = !$isPast && $trip['status'] === 'scheduled' && \App\Services\TripSeats::canLock();
 $passengerSeats = array_filter($layout['seats'], fn($seat) => empty($seat['staff']));
 $openCount = count(array_diff(array_column($passengerSeats, 'number'), $booked, $reserved, $locked));
 // So staff hovering a booked/reserved seat on the map can see who holds it,
@@ -12,6 +16,8 @@ foreach ($passengers ?? [] as $p) {
     $detail = ($p['channel'] ?? '') === 'office'
         ? trim(($p['booked_by_office_name'] ?? 'Office').(!empty($p['booked_by_name']) ? ' · '.$p['booked_by_name'] : ''))
         : 'Online booking';
+    $destination = trim((string) ($p['dropoff_point'] ?? '')) ?: ($trip['destination'] ?? '');
+    if ($destination !== '') $detail .= ' · to ' . $destination;
     $seatInfo[(int) $p['seat_number']] = ['name' => $p['passenger_name'] ?? '', 'detail' => $detail];
 }
 ?>
@@ -30,7 +36,7 @@ foreach ($passengers ?? [] as $p) {
   <?php if (isset($_GET['locks_saved'])): ?>
     <p role="status">Seat locks saved for this departure.</p>
   <?php endif; ?>
-  <p id="seatInstructions">Select an open seat to book or reserve.<?php if ($canLock): ?> Select open seats to lock, or click locked seats and save to unlock them.<?php endif; ?></p>
+  <p id="seatInstructions"><?php if ($isPast): ?>This trip has already travelled — the map is read-only. Hover a seat to see who was on it.<?php else: ?>Select an open seat to book or reserve.<?php if ($canLock): ?> Select open seats to lock them. A locked seat can only be unlocked from Staff Seats.<?php endif; ?><?php endif; ?></p>
   <div style="overflow-x:auto; margin-top:6px;" id="walkinSeatPicker">
     <?= component('shared/seat-bus', [
         'layout' => $layout,
@@ -39,7 +45,7 @@ foreach ($passengers ?? [] as $p) {
         'locked' => $locked,
         'seatInfo' => $seatInfo,
         'selected' => [],
-        'interactive' => true,
+        'interactive' => !$isPast,
         'legend' => $deskSale ? 'bottom' : 'top',
         'deskLegend' => $deskSale,
         'lockToggle' => $canLock,
@@ -64,6 +70,7 @@ foreach ($passengers ?? [] as $p) {
   <?php endif; ?>
 
   </div>
+  <div <?= $isPast ? 'style="display:none;" aria-hidden="true"' : '' ?>>
   <?php if ($deskSale): ?>
     <section class="admin-card fd-ticket">
       <?php if ($run) require __DIR__.'/../frontdesk/ticket-information.php'; ?>
@@ -185,6 +192,7 @@ foreach ($passengers ?? [] as $p) {
     </div>
   </form>
   <?php if ($deskSale): ?></section><?php endif; ?>
+  </div>
 </div>
 
 <?php if ($deskSale): ?>
@@ -242,7 +250,7 @@ foreach ($passengers ?? [] as $p) {
     const opt = dropoffSelect.options[dropoffSelect.selectedIndex];
     return opt ? parseFloat(opt.getAttribute('data-price')) || 0 : <?= (float) $trip['price'] ?>;
   }
-  const seats = document.querySelectorAll('#walkinSeatPicker .js-seatbus-seat:is(.seatbus-open,.seatbus-locked)');
+  const seats = document.querySelectorAll('#walkinSeatPicker .js-seatbus-seat.seatbus-open');
   const inputsBox = document.getElementById('walkinSeatInputs');
   const summary = document.getElementById('walkinSeatSummary');
   const passengerFields = document.getElementById('walkinPassengerFields');
@@ -483,8 +491,8 @@ foreach ($passengers ?? [] as $p) {
         <div class="field"><label>Phone number
           <input <?= $deskSale ? 'required' : '' ?> data-passenger="phone" type="tel" data-local-mobile name="phone[]" maxlength="20" placeholder="07XXXXXXXX">
         </label></div>
-        <div class="field"><label>ID number (optional)
-          <input data-passenger="id_number" name="id_number[]" maxlength="30" autocomplete="off">
+        <div class="field"><label>ID number
+          <input data-passenger="id_number" name="id_number[]" maxlength="30" autocomplete="off" required>
         </label></div>
         <div class="field"><label>Gender (optional)
           <select data-passenger="gender" name="gender[]"><option value="">—</option>
@@ -510,47 +518,38 @@ foreach ($passengers ?? [] as $p) {
   dropoffSelect.addEventListener('change', render);
 
   const lockComment = document.getElementById('lockComment');
-  const originalLocks = new Set(<?= json_encode(array_values($locked)) ?>);
-  const locks = new Set(originalLocks);
 
   // Locking shares the same seat map and the same `selected` set as booking:
-  // click an open seat to select it (for a ticket, same as always), click a
-  // locked seat to release it. Whatever's selected when "Lock Seats" is
-  // pressed — plus any locks not just released — becomes the new lock set.
+  // click an open seat to select it, for a ticket or to lock it — whichever
+  // button is pressed. A seat already locked isn't in this clickable set at
+  // all, so it can't be toggled off here; unlocking is a deliberate action
+  // restricted to Staff Seats, never an accidental side effect of this page.
   function updateMap() {
     for (const btn of seats) {
       const seat = Number(btn.dataset.seat);
-      const state = locks.has(seat) ? 'locked' : selected.has(seat) ? 'selected' : 'open';
-      for (const key of ['locked','open','selected']) btn.classList.toggle('seatbus-' + key, key === state);
-      const pendingUnlock = originalLocks.has(seat) && !locks.has(seat);
-      btn.setAttribute('aria-label', btn.textContent.trim() + ' · ' + (pendingUnlock ? 'Unlock pending' : state));
+      const state = selected.has(seat) ? 'selected' : 'open';
+      btn.classList.toggle('seatbus-selected', state === 'selected');
+      btn.classList.toggle('seatbus-open', state === 'open');
+      btn.setAttribute('aria-label', btn.textContent.trim() + ' · ' + state);
     }
     if (lockComment) {
       const inputs = document.getElementById('lockSeatInputs');
       inputs.replaceChildren();
-      const toLock = new Set([...locks, ...selected]);
-      for (const seat of toLock) {
+      for (const seat of selected) {
         const field = document.createElement('input');
         field.type = 'hidden';
         field.name = 'seat_number[]';
         field.value = seat;
         inputs.appendChild(field);
       }
-      lockComment.required = toLock.size > 0;
-      const changed = toLock.size !== originalLocks.size || [...toLock].some(seat => !originalLocks.has(seat));
-      const lockButton = document.getElementById('lockSeatsBtn');
-      lockButton.disabled = !changed && !toLock.size;
-      lockButton.textContent = changed && selected.size === 0 ? 'Save seat unlocks' : 'Lock Seats';
+      lockComment.required = selected.size > 0;
+      document.getElementById('lockSeatsBtn').disabled = selected.size === 0;
     }
   }
 
   seats.forEach(btn => btn.addEventListener('click', () => {
     const seat = Number(btn.dataset.seat);
-    if (originalLocks.has(seat)) {
-      if (!lockComment) return;
-      if (locks.has(seat)) locks.delete(seat);
-      else locks.add(seat);
-    } else if (selected.has(seat)) selected.delete(seat);
+    if (selected.has(seat)) selected.delete(seat);
     else selected.add(seat);
     updateMap();
     render();

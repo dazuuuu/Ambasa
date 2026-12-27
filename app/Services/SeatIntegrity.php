@@ -17,8 +17,8 @@ final class SeatIntegrity
     {
         $trips = $pdo->query(
             "SELECT trips.id, trips.travel_date, trips.departure_time, trips.origin, trips.destination,
-                    buses.id AS bus_id, buses.name AS bus_name, buses.seat_layout, buses.total_seats
-             FROM trips JOIN buses ON buses.id = trips.bus_id
+                    buses.id AS bus_id, buses.name AS bus_name, buses.seat_layout, COALESCE(buses.total_seats,49) AS total_seats
+             FROM trips LEFT JOIN buses ON buses.id = trips.bus_id
              WHERE trips.status = 'scheduled' AND trips.travel_date >= CURDATE()"
         )->fetchAll();
 
@@ -29,6 +29,7 @@ final class SeatIntegrity
             foreach ($layout['seats'] ?? [] as $s) {
                 if (empty($s['staff'])) $validSeats[(int) $s['number']] = true;
             }
+            $currentLabels = BusLayout::labels($layout);
 
             $stmt = $pdo->prepare(
                 "SELECT id, seat_number, seat_label, passenger_name, phone, receipt_number
@@ -49,6 +50,19 @@ final class SeatIntegrity
                 } elseif (count($group) > 1) {
                     foreach ($group as $p) {
                         $problems[] = self::row($p, $trip, 'conflict', "More than one passenger is booked onto seat {$p['seat_label']} on this trip.");
+                    }
+                } else {
+                    // The seat position itself is real and theirs alone, but
+                    // its printed letter has drifted from what this bus's own
+                    // layout actually says now — e.g. the trip went without a
+                    // bus for a while and got a different one assigned later.
+                    // Nobody needs to move seats here, the label text just
+                    // needs to catch up to reality.
+                    $realLabel = $currentLabels[$seatNum] ?? null;
+                    $p = $group[0];
+                    if ($realLabel !== null && $realLabel !== $p['seat_label']) {
+                        $problems[] = self::row($p, $trip, 'relabeled',
+                            "This seat prints as \"{$p['seat_label']}\" on the ticket, but this bus's current layout calls it \"{$realLabel}\".");
                     }
                 }
             }

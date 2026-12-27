@@ -2,14 +2,19 @@
 $panel = 'Conductor';
 $activeNav = $activeNav ?? '';
 $showCredentials = empty($_SESSION['preview_original']);
+$preview = isset($previewRole);
+$operators = $operators ?? [];
 $tabs = [
-    'conductor'             => ['label' => 'Dashboard',      'href' => '/admin/conductor',             'icon' => 'home'],
+    'conductor'             => ['label' => 'Dashboard',      'href' => $preview ? '/admin/preview?role=conductor' : '/admin/conductor', 'icon' => 'home'],
     'conductor-passengers'  => ['label' => 'Passengers',     'href' => '/admin/conductor/passengers',  'icon' => 'users'],
     'conductor-parcels'     => ['label' => 'Parcels',        'href' => '/admin/conductor/parcels',     'icon' => 'parcel'],
     'expenses'              => ['label' => 'Expenses',       'href' => '/admin/my-expenses',           'icon' => 'cash'],
     'notifications'         => ['label' => 'Notifications',  'href' => '/admin/notifications',         'icon' => 'bell'],
     'profile'               => ['label' => 'Profile',        'href' => '/admin/profile',               'icon' => 'user'],
 ];
+if ($preview) {
+    unset($tabs['conductor-passengers'], $tabs['conductor-parcels'], $tabs['expenses'], $tabs['notifications'], $tabs['profile']);
+}
 if ($showCredentials) {
     $tabs['credentials'] = ['label' => 'Password & PIN', 'href' => '/admin/credentials', 'icon' => 'lock'];
 }
@@ -32,6 +37,7 @@ $tabSvg = static fn (string $name) => '<svg viewBox="0 0 24 24" fill="none" stro
 <title><?= e($pageTitle) ?> — Ambasa Conductor</title>
 <link rel="stylesheet" href="/assets/css/admin.css?v=<?= asset_version('css/admin.css') ?>">
 <link rel="stylesheet" href="/assets/css/seatbus.css?v=<?= asset_version('css/seatbus.css') ?>">
+<script defer src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 <script defer src="/assets/js/app.js?v=<?= asset_version('js/app.js') ?>"></script>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#0c0e1a">
@@ -105,7 +111,9 @@ html[data-theme=dark] .cdr-topbar{background:#171a2b}
       <h1><?= e($pageTitle) ?></h1>
     </header>
     <main class="cdr-content">
-      <?php if (!empty($_SESSION['preview_original'])): ?>
+      <?php if ($preview): ?>
+        <?= component('admin/shared/preview-bar', compact('previewRole', 'operators')) ?>
+      <?php elseif (!empty($_SESSION['preview_original'])): ?>
         <div class="admin-card" style="display:flex;align-items:center;gap:10px;border-color:#f3d79a;">
           <span>Live conductor · <?= e($adminName ?? '') ?></span>
           <a href="/admin/preview/exit" class="admin-btn" style="width:auto;padding:6px 12px;font-size:.78rem;margin-left:auto;">Exit preview</a>
@@ -123,12 +131,14 @@ if ('serviceWorker' in navigator) {
   const sidebar = document.getElementById('cdrSidebar');
   const overlay = document.getElementById('cdrOverlay');
   const menuBtn = document.getElementById('cdrMenuBtn');
+  const previewMenuBtn = document.getElementById('adminMenuBtn');
   function toggle(open) {
     sidebar.classList.toggle('open', open);
     overlay.classList.toggle('show', open);
     menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
   menuBtn.addEventListener('click', () => toggle(!sidebar.classList.contains('open')));
+  if (previewMenuBtn) previewMenuBtn.addEventListener('click', () => toggle(!sidebar.classList.contains('open')));
   overlay.addEventListener('click', () => toggle(false));
 })();
 (() => {
@@ -158,4 +168,5 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('appinstalled', () => { side.style.display = 'none'; });
 })();
 </script>
+<?php if (!isset($previewRole)): ?><?= component('ai/assistant-widget') ?><?php endif; ?>
 </body></html>

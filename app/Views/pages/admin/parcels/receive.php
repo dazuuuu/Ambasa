@@ -1,50 +1,110 @@
 <?php
-/** @var array $parcels */
+/** @var array $parcels, array $offices, ?int $sendingOffice, ?int $receivingOffice, string $from, string $to */
 ?>
-<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
-  <div class="admin-card-title" style="margin:0;">Receive Parcels</div>
-  <a href="/admin/parcels/waiting" class="admin-logout" style="text-decoration:none; display:inline-block; width:auto; padding:8px 16px;">View Waiting &rarr;</a>
-</div>
-<p style="color:var(--admin-text-soft); font-size:0.86rem; margin:0 0 16px;">
-  Parcels in transit, headed to your office. Tick the ones that just arrived with this bus and release them all at
-  once — each recipient gets an SMS telling them to come collect theirs.
-</p>
-
-<?php if (\App\Policies\Frontdesk::active()): ?>
-<form class="desk-row" method="get">
-  <label>Parcel code <input required name="code" autocomplete="off"></label>
-  <button class="admin-btn">Find for receipt</button>
-</form>
-<?php endif; ?>
 <div class="admin-card">
-  <?php if (empty($parcels)): ?>
-    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No matching parcel in transit to this office.</p>
-  <?php else: ?>
-  <form method="post" action="/admin/parcels/receive">
+  <div style="font-size:0.95rem; font-weight:400; text-transform:none; letter-spacing:normal; color:#1b2a3c; margin-bottom:6px;">Receive</div>
+  <p style="color:var(--admin-text-soft); font-size:0.85rem; margin:0;">Filter Parcel for destinations.</p>
+
+  <?php if (\App\Policies\Frontdesk::active()): ?>
+  <form class="desk-row" method="get" style="margin:16px 0;">
+    <label>Parcel code <input required name="code" autocomplete="off"></label>
+    <button class="admin-btn">Find for receipt</button>
+  </form>
+  <?php endif; ?>
+
+  <form method="get" id="receiveFilterForm" class="admin-row admin-row-2b" style="margin:16px 0;">
+    <div class="field">
+      <label>Sending office</label>
+      <select name="sending_office">
+        <option value="0">---------</option>
+        <?php foreach ($offices as $o): ?>
+          <option value="<?= (int) $o['id'] ?>" <?= $sendingOffice === (int) $o['id'] ? 'selected' : '' ?>><?= e($o['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="field">
+      <label>Receiving office</label>
+      <select name="receiving_office">
+        <option value="0">---------</option>
+        <?php foreach ($offices as $o): ?>
+          <option value="<?= (int) $o['id'] ?>" <?= $receivingOffice === (int) $o['id'] ? 'selected' : '' ?>><?= e($o['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div class="field">
+      <label>start_date</label>
+      <input type="date" name="start_date" value="<?= e($from) ?>">
+    </div>
+    <div class="field">
+      <label>end_date</label>
+      <input type="date" name="end_date" value="<?= e($to) ?>">
+    </div>
+    <div class="field" style="align-self:end;">
+      <button type="submit" class="admin-btn" style="width:auto; padding:9px 20px; background:#7cb305; border-color:#7cb305;">&#128269; Search</button>
+    </div>
+  </form>
+
+  <form method="post" action="/admin/parcels/receive" onsubmit="return confirm('Mark the ticked parcels arrived and text every sender and recipient?');">
     <?= csrf_field() ?>
-    <?php if (\App\Policies\Frontdesk::active()): ?>
+    <?php if (\App\Policies\Frontdesk::active() && !empty($parcels)): ?>
       <input type="hidden" name="code" value="<?= e($parcels[0]['parcel_code']) ?>">
     <?php endif; ?>
     <div style="overflow-x:auto;">
-      <table class="admin-table">
-        <thead>
-          <tr><th></th><th>Code</th><th>Route</th><th>Item</th><th>Sender</th><th>Recipient</th></tr>
-        </thead>
-        <tbody>
-          <?php foreach ($parcels as $p): ?>
-            <tr>
-              <td><input type="checkbox" name="parcel_ids[]" value="<?= (int) $p['id'] ?>"></td>
-              <td style="font-weight:700;"><?= e($p['parcel_code']) ?></td>
-              <td><?= e($p['origin']) ?> &rsaquo; <?= e($p['destination']) ?></td>
-              <td><?= e($p['item_name']) ?> &middot; <?= e($p['packaging_type']) ?> &times;<?= (int) $p['quantity'] ?></td>
-              <td><?= e($p['sender_name']) ?><br><span style="font-size:0.75rem; color:var(--admin-text-soft);"><?= e($p['sender_phone']) ?></span></td>
-              <td><?= e($p['recipient_name']) ?><br><span style="font-size:0.75rem; color:var(--admin-text-soft);"><?= e($p['recipient_phone']) ?></span></td>
-            </tr>
-          <?php endforeach; ?>
-        </tbody>
-      </table>
+    <table class="admin-table" id="receiveTable">
+      <thead>
+        <tr>
+          <th><input type="checkbox" id="receiveSelectAll"></th>
+          <th>Item Code</th>
+          <th>Description</th>
+          <th>From</th>
+          <th>To</th>
+          <th>Sender Name</th>
+          <th>Sender Phone</th>
+          <th>Receiver Name</th>
+          <th>Receiver Phone</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php if (!$parcels): ?>
+          <tr><td colspan="9">No matching parcel in transit for this filter.</td></tr>
+        <?php endif; ?>
+        <?php foreach ($parcels as $p): ?>
+          <tr class="receive-row" style="cursor:pointer;">
+            <td><input type="checkbox" class="receive-check" name="parcel_ids[]" value="<?= (int) $p['id'] ?>"></td>
+            <td><?= e($p['parcel_code']) ?></td>
+            <td><?= e($p['item_name']) ?></td>
+            <td><?= e($p['origin_office_name'] ?: $p['origin']) ?></td>
+            <td><?= e($p['destination_office_name'] ?: $p['destination']) ?></td>
+            <td><?= e($p['sender_name']) ?></td>
+            <td><?= e($p['sender_phone']) ?></td>
+            <td><?= e($p['recipient_name']) ?></td>
+            <td><?= e($p['recipient_phone']) ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
     </div>
-    <button type="submit" class="admin-btn" style="margin-top:14px;" onclick="return confirm('Mark the ticked parcels arrived and text every recipient to come collect theirs?');">Mark Ticked Arrived &amp; Notify</button>
+    <?php if ($parcels): ?>
+      <button type="submit" class="admin-btn" style="margin-top:14px;">Receive &amp; Notify</button>
+    <?php endif; ?>
   </form>
-  <?php endif; ?>
 </div>
+
+<script>
+var receiveSelectAll = document.getElementById('receiveSelectAll');
+if (receiveSelectAll) {
+  receiveSelectAll.addEventListener('change', function () {
+    document.querySelectorAll('.receive-check').forEach(function (c) { c.checked = this.checked; }, this);
+  });
+}
+
+// Clicking anywhere on a parcel's own row selects it — staff shouldn't have
+// to aim for the tiny checkbox to pick the parcel they mean to receive.
+document.querySelectorAll('.receive-row').forEach(function (row) {
+  row.addEventListener('click', function (event) {
+    if (event.target.closest('input, a, button')) return;
+    var box = row.querySelector('.receive-check');
+    if (box) box.checked = !box.checked;
+  });
+});
+</script>

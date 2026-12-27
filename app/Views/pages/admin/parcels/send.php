@@ -116,7 +116,7 @@
           </div>
           <div class="field" id="parcelAmountField">
             <label>Amount paid now (KES)</label>
-            <input type="number" step="0.01" min="0" name="amount_paid" value="<?= old($old,'amount_paid','0') ?>">
+            <input type="number" step="0.01" min="0" name="amount_paid" id="parcelAmountPaid" value="<?= old($old,'amount_paid','0') ?>">
           </div>
         </div>
         <p id="allocationNote" hidden>Partial cash payments apply to parcels in the order listed.</p>
@@ -190,10 +190,15 @@
     return index < 0 ? [] : run.keys.slice(index+1);
   }
   function matchRoute() {
+    // Keep both directions selectable at all times — only silently swap the
+    // posted route when the current one no longer matches the chosen
+    // pickup/dropoff, instead of hiding the other direction from the list.
     const current = route.value;
     const matches = runs.filter(run => onward(run).includes(drop.value));
-    route.replaceChildren(...matches.map(run => run.option));
-    if (matches.some(run => run.option.value === current)) route.value = current;
+    if (!matches.some(run => run.option.value === current)) {
+      const best = matches[0] || runs.find(run => run.option.value === current) || runs[0];
+      if (best) route.value = best.option.value;
+    }
   }
   function destinations(restore) {
     const available = runs.filter(run => onward(run).length);
@@ -262,6 +267,10 @@
     updateTotal();
   });
 
+  const amountPaid = document.getElementById('parcelAmountPaid');
+  let amountPaidTouched = false;
+  amountPaid.addEventListener('input', () => { amountPaidTouched = true; });
+
   function updateTotal() {
     let cents = 0;
     for (const input of body.querySelectorAll('[data-field="cost"]')) {
@@ -269,11 +278,16 @@
       input.setCustomValidity(input.value && !valid ? 'Enter a valid parcel price.' : '');
       if (valid) cents += Math.round(Number(input.value)*100);
     }
-    document.getElementById('sendingTotal').value = (cents/100).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const total = cents/100;
+    document.getElementById('sendingTotal').value = total.toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2});
     payment.hidden = method.value === 'mpesa';
     payment.querySelector('input').disabled = payment.hidden;
-    payment.querySelector('input').max = String(cents/100);
+    payment.querySelector('input').max = String(total);
     document.getElementById('allocationNote').hidden = payment.hidden || body.children.length===1;
+    // One amount by default — the price entered IS what's paid, so keep
+    // "Amount paid now" mirroring the total unless staff deliberately edits
+    // it (e.g. to take a smaller, partial cash payment).
+    if (!amountPaidTouched && !payment.hidden) amountPaid.value = total.toFixed(2);
   }
   const oldItems = JSON.parse(document.getElementById('oldItemsData').textContent || '[]');
   if (oldItems.length) {
@@ -304,8 +318,8 @@
     document.getElementById('cpRecipientName').textContent = form.elements.recipient_name.value;
     document.getElementById('cpSenderPhone').textContent = form.elements.sender_phone.value;
     document.getElementById('cpRecipientPhone').textContent = form.elements.recipient_phone.value;
-    document.getElementById('cpPickup').textContent = pickup.selectedOptions[0]?.text || '';
-    document.getElementById('cpDropoff').textContent = drop.selectedOptions[0]?.text || '';
+    document.getElementById('cpPickup').textContent = form.elements.pickup_key.selectedOptions[0]?.text || '';
+    document.getElementById('cpDropoff').textContent = form.elements.dropoff_key.selectedOptions[0]?.text || '';
     const rows = document.getElementById('cpRows');
     rows.innerHTML = '';
     [...body.children].forEach((row,i) => {

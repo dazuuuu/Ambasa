@@ -7,15 +7,14 @@ $alerts = \App\Services\Inbox::poll($db,$id,-1);
 $photo = $db->prepare('SELECT photo_path FROM admin_users WHERE id=?');
 $photo->execute([$id]);
 $hasPhoto = $photo->fetchColumn();
+$canSeeCancelRequests = in_array($_SESSION['admin_account_type'] ?? '', ['manager', 'admin', 'superadmin'], true);
 ?>
 <div class="admin-topbar">
   <div class="admin-breadcrumb">
     <button type="button" class="admin-menu-btn" id="adminMenuBtn" aria-controls="adminSidebar" aria-expanded="false" aria-label="Open menu">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
-    <strong><?= e($panel ?? 'Admin Panel') ?></strong>
-    <span>&rsaquo;</span>
-    <span class="current"><?= e($crumb) ?></span>
+    <strong class="current"><?= e($crumb) ?></strong>
   </div>
   <div class="admin-topbar-actions">
     <button type="button" class="admin-icon-btn page-search" id="pageSearch" aria-label="Find a page" aria-haspopup="dialog" title="Find a page (Ctrl or Command + K)">
@@ -53,3 +52,40 @@ $hasPhoto = $photo->fetchColumn();
   <p id="findEmpty" role="status" hidden>No matching page. Try a shorter phrase.</p>
   <small>↑ ↓ Select &nbsp; · &nbsp; Enter Open &nbsp; · &nbsp; Esc Close</small>
 </dialog>
+<?php if ($canSeeCancelRequests): ?>
+<div id="cancelRequestToast" style="display:none; position:fixed; top:16px; right:16px; z-index:80; max-width:320px; background:#fff; border:1px solid var(--admin-orange); border-left-width:4px; border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,0.15); padding:14px 16px;">
+  <div style="font-weight:700; color:var(--admin-orange); margin-bottom:4px;">⚠ New cancel request</div>
+  <div id="cancelRequestToastMsg" style="font-size:0.85rem; color:#1b2a3c; margin-bottom:10px;"></div>
+  <div style="display:flex; gap:8px;">
+    <a href="/admin/cancel-requests" class="admin-btn" style="width:auto; padding:4px 10px; font-size:0.78rem; text-decoration:none;">Review</a>
+    <button type="button" id="cancelRequestToastClose" class="admin-logout" style="width:auto; padding:4px 10px; font-size:0.78rem;">Dismiss</button>
+  </div>
+</div>
+<script>
+(function () {
+  var seen = parseInt(sessionStorage.getItem('crSeenCount') || '0', 10);
+  var toast = document.getElementById('cancelRequestToast');
+  var msg = document.getElementById('cancelRequestToastMsg');
+  document.getElementById('cancelRequestToastClose').addEventListener('click', function () {
+    toast.style.display = 'none';
+  });
+  function poll() {
+    fetch('/admin/cancel-requests/pending.json', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        if (data.count > seen) {
+          var latest = data.items[0];
+          msg.textContent = latest ? (latest.passenger_name + ', seat ' + latest.seat_label + ' — ' + data.count + ' pending in total.') : (data.count + ' pending cancel requests.');
+          toast.style.display = 'block';
+        }
+        seen = data.count;
+        sessionStorage.setItem('crSeenCount', String(seen));
+      })
+      .catch(function () {});
+  }
+  poll();
+  setInterval(poll, 30000);
+})();
+</script>
+<?php endif; ?>

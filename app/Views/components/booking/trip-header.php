@@ -16,13 +16,16 @@
     <?php if (!empty($deskBooking)): ?>
       <div class="desk-row no-print">
         <a class="admin-logout" href="/admin/travel-list?date=<?= e($trip['travel_date']) ?>&amp;trip_id=<?= (int)$trip['id'] ?>">Travel List</a>
-        <a class="admin-logout" href="/admin/reports?tab=passengers&amp;from=<?= e($trip['travel_date']) ?>&amp;to=<?= e($trip['travel_date']) ?>&amp;trip_id=<?= (int)$trip['id'] ?>">Passenger Manifest</a>
+        <a class="admin-logout" href="/admin/reports/manifest/<?= (int)$trip['id'] ?>">Passenger Manifest</a>
         <a class="admin-logout" href="/admin/bookings?date=<?= e($trip['travel_date']) ?>">Change trip</a>
       </div>
     <?php else: ?>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <a href="/admin/bookings/trip/<?= (int) $trip['id'] ?>/manifest.xlsx" class="admin-btn" style="padding:8px 14px; text-decoration:none;">Travel Manifest (Excel)</a>
       <a href="/admin/bookings/trip/<?= (int) $trip['id'] ?>/parcel-manifest.xlsx" class="admin-logout" style="width:auto; padding:8px 14px; text-decoration:none;">Parcel Manifest (Excel)</a>
+      <?php if ($canEndTrip): ?>
+        <a href="/admin/conductor/trip/<?= (int) $trip['id'] ?>" class="admin-logout" style="width:auto; padding:8px 14px; text-decoration:none;">Mark passengers present / absent</a>
+      <?php endif; ?>
       <?php if ($trip['status'] === 'scheduled' && $canEndTrip): ?>
         <form method="post" action="/admin/bookings/trip/<?= (int) $trip['id'] ?>/departed" onsubmit="return confirm('Check out this bus from <?= e($trip['origin']) ?> now? Every stop and the final office will be notified.');">
           <?= csrf_field() ?>

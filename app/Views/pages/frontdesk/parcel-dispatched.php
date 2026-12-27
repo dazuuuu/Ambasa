@@ -1,4 +1,4 @@
-<?php /** @var array $rows, string $date, ?int $sendingOffice, ?int $receivingOffice, array $offices */ ?>
+<?php /** @var array $rows, string $from, string $to, ?int $sendingOffice, ?int $receivingOffice, array $offices */ ?>
 <div class="admin-card">
   <div class="admin-card-title">Parcel Dispatched Report</div>
   <p style="color:var(--admin-text-soft); font-size:0.85rem;">Filter report for different parcel dispatched.</p>
@@ -22,8 +22,12 @@
       </select>
     </div>
     <div class="field">
-      <label>Date</label>
-      <input type="date" name="date" value="<?= e($date) ?>">
+      <label>From</label>
+      <input type="date" name="from" value="<?= e($from) ?>">
+    </div>
+    <div class="field">
+      <label>To</label>
+      <input type="date" name="to" value="<?= e($to) ?>">
     </div>
     <button type="submit" class="admin-btn" style="width:auto; padding:9px 20px;">Search</button>
   </form>

@@ -50,6 +50,7 @@ $classicIconColor = static fn (string $groupName) => $classicGroupColors[$groupN
   <?php foreach (['admin','seatbus','frontdesk'] as $css): ?>
     <link rel="stylesheet" href="/assets/css/<?= $css ?>.css?v=<?= asset_version('css/'.$css.'.css') ?>">
   <?php endforeach; ?>
+  <script defer src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
   <script defer src="/assets/js/app.js?v=<?= asset_version('js/app.js') ?>"></script>
 </head>
 <body class="admin-body fd">
@@ -108,5 +109,6 @@ $classicIconColor = static fn (string $groupName) => $classicGroupColors[$groupN
   <?= $content ?>
 </main>
 </div>
+<?php if (!isset($previewRole)): ?><?= component('ai/assistant-widget') ?><?php endif; ?>
 </body>
 </html>

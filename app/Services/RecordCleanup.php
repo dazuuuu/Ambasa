@@ -131,7 +131,7 @@ final class RecordCleanup
         $db->exec("UPDATE trips t JOIN routes r ON r.id=t.route_id
             SET t.status=IF(t.status='scheduled' AND t.travel_date>=CURDATE(),'cancelled',t.status),t.route_id=NULL");
         $db->exec('UPDATE pickup_points SET route_id=NULL WHERE route_id IS NOT NULL');
-        foreach (['route_stops','route_bus_rotation','routes'] as $table) $db->exec("DELETE FROM $table");
+        foreach (['route_stops','routes'] as $table) $db->exec("DELETE FROM $table");
     }
 
     public static function run(PDO $db,int $actor,string $scope,string $confirm,string $password): void

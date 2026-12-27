@@ -40,11 +40,14 @@ if (($viewer['admin_account_type'] ?? '') === 'conductor') {
         ['key' => 'parcels-send', 'label' => 'Parcels: Send', 'href' => '/admin/parcels/send', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'parcels-receive', 'label' => 'Parcels: Receive', 'href' => '/admin/parcels/receive', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'parcels-waiting', 'label' => 'Parcels: Waiting', 'href' => '/admin/parcels/waiting', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
-        ['key' => 'parcels', 'label' => 'Parcels: Records', 'href' => '/admin/parcels', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'parcels-dispatch', 'label' => 'Parcels: Dispatch', 'href' => '/admin/parcels/dispatch', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
+        ['key' => 'parcels', 'label' => 'Parcel List', 'href' => '/admin/parcels', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'parcels-item-prices', 'label' => 'Parcels: Item Prices', 'href' => '/admin/parcels/item-prices', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Main'],
         ['key' => 'fleet', 'label' => 'Fleet', 'href' => '/admin/fleet', 'icon' => 'bus', 'group' => 'Main'],
         ['key' => 'manifest', 'label' => 'Manifest', 'href' => '/admin/manifest', 'icon' => 'map', 'group' => 'Main'],
         ['key' => 'route-phones', 'label' => 'Frontdesk Phone Numbers', 'href' => '/admin/route-phones', 'icon' => 'ticket', 'group' => 'Main'],
+        ...(in_array($viewer['admin_account_type'] ?? '', ['manager', 'admin', 'superadmin'], true)
+            ? [['key'=>'cancel-requests','label'=>'Cancel Requests','href'=>'/admin/cancel-requests','icon'=>'ticket','alwaysAllowed'=>true,'group'=>'Main']] : []),
         ...(($role==='superadmin' || (!empty($viewer['admin_office_id']) && in_array('reports',$permissions,true)
             && in_array($viewer['admin_account_type'] ?? '',['admin','manager'],true)))
             ? [['key'=>'finances','label'=>'Finances','href'=>'/admin/finances','icon'=>'chart','alwaysAllowed'=>true,'group'=>'Reports']] : []),
@@ -52,6 +55,12 @@ if (($viewer['admin_account_type'] ?? '') === 'conductor') {
         ...((($viewer['admin_account_type'] ?? '')==='admin' && !empty($viewer['admin_office_id']) && !in_array('reports',$permissions,true))
             ? [['key'=>'expenses','label'=>'Expense history','href'=>'/admin/reports?tab=expenses','icon'=>'reports','alwaysAllowed'=>true,'group'=>'Reports']] : []),
         ['key' => 'reports', 'label' => 'Reports', 'href' => '/admin/reports', 'icon' => 'reports', 'alwaysAllowed' => in_array($viewer['admin_account_type'] ?? '', ['frontdesk', 'manager'], true), 'group' => 'Reports'],
+        ...(in_array($viewer['admin_account_type'] ?? '', ['manager', 'admin', 'superadmin'], true)
+            ? [['key'=>'manifest-trips','label'=>'Passenger Manifest','href'=>'/admin/reports/manifest-trips','icon'=>'reports','alwaysAllowed'=>true,'group'=>'Reports']] : []),
+        ['key' => 'reports-travel', 'label' => 'Passengers Travel Report', 'href' => '/admin/reports/travel', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'Reports'],
+        ['key' => 'reports-parcel-manifest', 'label' => 'Parcel Manifest Report', 'href' => '/admin/reports/parcel-manifest', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Reports'],
+        ['key' => 'reports-parcel-items', 'label' => 'Parcel Items Report', 'href' => '/admin/reports/parcel-items', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Reports'],
+        ['key' => 'reports-parcel-agent-sales', 'label' => 'Parcel Agent Sales', 'href' => '/admin/reports/parcel-agent-sales', 'icon' => 'parcel', 'alwaysAllowed' => true, 'group' => 'Reports'],
         ['key' => 'customers', 'label' => 'Customers', 'href' => '/admin/customers', 'icon' => 'users', 'group' => 'Reports'],
         // Gated on the same 'customers' permission as the Customers page (Manager
         // tier and above) — the route itself checks the same thing.
@@ -97,6 +106,7 @@ if (($viewer['admin_account_type'] ?? '') === 'conductor') {
         $nav[] = ['key' => 'pickup-points', 'label' => 'Pickup/Drop-off Points', 'href' => '/admin/pickup-points', 'icon' => 'map', 'alwaysAllowed' => true, 'group' => 'System'];
         $nav[] = ['key' => 'sms-templates', 'label' => 'SMS Templates', 'href' => '/admin/sms-templates', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'];
         $nav[] = ['key' => 'settings', 'label' => 'Settings', 'href' => '/admin/settings', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
+        $nav[] = ['key' => 'system-update', 'label' => 'Update', 'href' => '/admin/system/update', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
         $nav[] = ['key' => 'activity-logs', 'label' => 'Activity Logs', 'href' => '/admin/activity-logs', 'icon' => 'reports', 'alwaysAllowed' => true, 'group' => 'System'];
         $nav[] = ['key' => 'seat-issues', 'label' => 'Seat Issues', 'href' => '/admin/seat-issues', 'icon' => 'ticket', 'alwaysAllowed' => true, 'group' => 'System'];
     } elseif (!empty($viewer['admin_office_id']) && in_array($viewer['admin_account_type'] ?? '', ['manager', 'admin'], true)) {

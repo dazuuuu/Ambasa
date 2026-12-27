@@ -16,7 +16,7 @@
         <tr><td style="padding:4px 0; color:var(--admin-text-soft);">Route</td><td><?= e($record['origin']) ?> &rsaquo; <?= e($record['destination']) ?></td></tr>
         <tr><td style="padding:4px 0; color:var(--admin-text-soft);">Travel date</td><td><?= e(date('d M Y', strtotime($record['travel_date']))) ?></td></tr>
         <tr><td style="padding:4px 0; color:var(--admin-text-soft);">Seat</td><td><?= e($record['seat_label'] ?: $record['seat_number']) ?></td></tr>
-        <tr><td style="padding:4px 0; color:var(--admin-text-soft);">PNR</td><td><?= e($record['pnr'] ?: '—') ?></td></tr>
+        <tr><td style="padding:4px 0; color:var(--admin-text-soft);">Parcel PNR</td><td><?= e($record['pnr'] ?: '—') ?></td></tr>
         <tr><td style="padding:4px 0; color:var(--admin-text-soft);">Amount</td><td>KES <?= money($record['amount']) ?></td></tr>
       <?php else: ?>
         <tr><td style="padding:4px 0; color:var(--admin-text-soft);">Sender</td><td><?= e($record['sender_name']) ?></td></tr>

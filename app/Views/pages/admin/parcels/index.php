@@ -1,16 +1,17 @@
 <?php
-/** @var array $parcels, string $status, string $q, int $page, int $pages */
+/** @var array $parcels, string $status, string $q, int $page, int $pages, string $mode */
+$mode = $mode ?? '';
 ?>
 <div class="admin-card" style="margin-bottom:16px;">
   <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
     <div>
-      <div class="admin-card-title" style="margin:0;">Parcel list</div>
+      <div style="margin:0; font-size:1rem; font-weight:400; text-transform:none; letter-spacing:normal; color:#1b2a3c;">Parcel list</div>
       <p style="color:var(--admin-text-soft); font-size:0.85rem; margin:4px 0 0;">List of all parcels send on the system.</p>
     </div>
     <div style="display:flex; gap:8px; align-items:center;">
       <form method="get" action="/admin/parcels" style="display:flex; gap:8px;">
         <input type="search" name="q" value="<?= e($q) ?>" placeholder="Name or parcel code">
-        <button type="submit" class="admin-logout" style="width:auto; padding:9px 16px;">Search</button>
+        <button type="submit" class="admin-logout" style="width:auto; padding:9px 16px; background:#6c757d; color:white; border:none;">Search</button>
       </form>
       <a href="/admin/parcels/send" class="admin-btn" style="background:#3cb043; width:auto; padding:9px 16px; text-decoration:none;">Add parcel</a>
     </div>
@@ -38,7 +39,7 @@
       <tbody>
         <?php foreach ($parcels as $p): ?>
           <tr>
-            <td style="font-weight:700;"><?= e($p['waybill_number'] ?: $p['parcel_code']) ?></td>
+            <td style="font-weight:700;"><a href="/admin/parcels/<?= (int) $p['id'] ?>" style="color:inherit; font-weight:700;"><?= e($p['waybill_number'] ?: $p['parcel_code']) ?></a></td>
             <td><?= e($p['sender_name']) ?></td>
             <td><?= e($p['sender_phone']) ?></td>
             <td><?= e($p['recipient_name']) ?></td>
@@ -56,11 +57,13 @@
     </div>
     <?php if ($pages > 1): ?>
       <div class="admin-pagination" style="display:flex; gap:6px; margin-top:16px; flex-wrap:wrap;">
-        <a class="admin-logout <?= $page<=1 ? 'disabled' : '' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'page'=>1]) ?>">First</a>
+        <a class="admin-logout <?= $page<=1 ? 'disabled' : '' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'mode'=>$mode,'page'=>1]) ?>">First</a>
+        <a class="admin-logout <?= $page<=1 ? 'disabled' : '' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'mode'=>$mode,'page'=>max(1,$page-1)]) ?>">&lt;</a>
         <?php for ($i=1;$i<=$pages;$i++): ?>
-          <a class="<?= $i===$page ? 'admin-btn' : 'admin-logout' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'page'=>$i]) ?>"><?= $i ?></a>
+          <a class="<?= $i===$page ? 'admin-btn' : 'admin-logout' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'mode'=>$mode,'page'=>$i]) ?>"><?= $i ?></a>
         <?php endfor; ?>
-        <a class="admin-logout" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'page'=>$pages]) ?>">Last</a>
+        <a class="admin-logout <?= $page>=$pages ? 'disabled' : '' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'mode'=>$mode,'page'=>min($pages,$page+1)]) ?>">&gt;</a>
+        <a class="admin-logout <?= $page>=$pages ? 'disabled' : '' ?>" style="width:auto; padding:6px 12px; text-decoration:none;" href="?<?= http_build_query(['q'=>$q,'status'=>$status,'mode'=>$mode,'page'=>$pages]) ?>">Last</a>
       </div>
     <?php endif; ?>
   <?php endif; ?>

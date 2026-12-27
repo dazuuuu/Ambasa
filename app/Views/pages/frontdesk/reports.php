@@ -40,6 +40,39 @@ $export = '/admin/reports/daily.csv?'.http_build_query($dates + compact('tab'));
       <?php if ($manual): ?> · Other payments KES <?= number_format($manual,2) ?><?php endif; ?>
     </p>
     <?php require __DIR__.'/confirmation.php'; ?>
+    <?php if (!empty($myBookings)): ?>
+      <div class="admin-card-title" style="margin:16px 0 8px;">Per-booking breakdown (<?= count($myBookings) ?>)</div>
+      <div style="overflow-x:auto;">
+      <table class="admin-table">
+        <thead><tr><th>Passenger</th><th>Route</th><th>Pickup</th><th>Dropoff</th><th>Bus</th><th>Travel Date</th><th>Seat</th><th>Amount</th><th>Payment</th><th></th></tr></thead>
+        <tbody>
+          <?php foreach ($myBookings as $b): ?>
+            <tr>
+              <td><?= e($b['passenger_name']) ?></td>
+              <td><?= e($b['origin']) ?> &rsaquo; <?= e($b['destination']) ?></td>
+              <td><?= e($b['pickup_point']) ?></td>
+              <td><?= e($b['dropoff_point']) ?></td>
+              <td><?= e($b['bus_name']) ?></td>
+              <td><?= e(date('d M Y', strtotime($b['travel_date']))) ?></td>
+              <td><?= e($b['seat_label'] ?: $b['seat_number']) ?></td>
+              <td>KES <?= number_format($b['amount_paid'], 2) ?></td>
+              <td><?= $b['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?></td>
+              <td><a href="/admin/receipt/ticket/<?= (int) $b['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="7" style="text-align:right;">Total (<?= count($myBookings) ?>)</th>
+            <th>KES <?= number_format(array_sum(array_column($myBookings,'amount_paid')), 2) ?></th>
+            <th colspan="2"></th>
+          </tr>
+        </tfoot>
+      </table>
+      </div>
+    <?php elseif (isset($myBookings)): ?>
+      <p style="color:var(--admin-text-soft); font-size:0.85rem;">No bookings in this date range.</p>
+    <?php endif; ?>
   <?php else: ?>
     <?php $columns = FrontdeskReport::COLUMNS[$tab]; ?>
     <table class="admin-table">

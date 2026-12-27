@@ -30,9 +30,10 @@ final class FrontdeskReport
         'parcels_received_report' => ['Parcels Received Report', '/admin/reports/parcel-received'],
         'parcel_summary' => ['Parcel Summary', null],
         'parcels_collection_report' => ['Parcels Collection Report', '/admin/reports/parcel-collection'],
-        'parcel_agent_sales' => ['Parcel Agent Sales', null],
+        'parcel_agent_sales' => ['Parcel Agent Sales', '/admin/reports/parcel-agent-sales'],
         'parcels_per_route_report' => ['Parcels Per Route Report', null],
         'parcel_counter_wise' => ['Parcel Counter Wise', '/admin/reports/parcel-counter-wise'],
+        'finance_report' => ['Finance Report', '/admin/finances'],
     ];
 
     // Maps a legacy ?tab= value (or the /admin/my-expenses path) to the tile
@@ -45,10 +46,15 @@ final class FrontdeskReport
 
     public static function manifestTrips(PDO $db, int $officeId, string $date): array
     {
-        $stmt = $db->prepare("SELECT t.id, b.name bus_name, b.plate_number, b.total_seats, t.departure_time,
+        $stmt = $db->prepare("SELECT t.id, b.name bus_name, b.plate_number, COALESCE(b.total_seats,49) AS total_seats, t.departure_time,
+                t.origin, t.destination,
                 stop.arrived_at,
+                TRIM(CONCAT(driver.first_name,' ',COALESCE(driver.last_name,''))) AS driver_name,
+                TRIM(CONCAT(conductor.first_name,' ',COALESCE(conductor.last_name,''))) AS conductor_name,
                 (SELECT COUNT(*) FROM trip_passengers p WHERE p.trip_id = t.id AND p.payment_status != 'failed') total_tickets
-            FROM trips t JOIN buses b ON b.id = t.bus_id
+            FROM trips t LEFT JOIN buses b ON b.id = t.bus_id
+            LEFT JOIN staff_members driver ON driver.id = t.driver_staff_id
+            LEFT JOIN staff_members conductor ON conductor.id = t.conductor_staff_id
             LEFT JOIN trip_stop_events stop ON stop.trip_id = t.id AND stop.office_id = t.arrival_office_id
             WHERE t.office_id = ? AND t.travel_date = ? ORDER BY t.departure_time");
         $stmt->execute([$officeId, $date]);
@@ -83,6 +89,73 @@ final class FrontdeskReport
         return $stmt->fetchAll();
     }
 
+    // Per-agent (recorded_by) parcel sales totals — staffId=0 shows every
+    // agent (admin/superadmin view), a specific id scopes to just that agent
+    // (frontdesk view, where only your own figures should ever show).
+    public static function parcelAgentSales(PDO $db, string $from, string $to, int $officeId = 0, int $staffId = 0): array
+    {
+        $where = ['DATE(p.created_at) BETWEEN ? AND ?', "p.status != 'refunded'"];
+        $params = [$from, $to];
+        if ($officeId) { $where[] = 'p.origin_office_id = ?'; $params[] = $officeId; }
+        if ($staffId) { $where[] = 'p.recorded_by = ?'; $params[] = $staffId; }
+        $sql = "SELECT u.id AS agent_id, COALESCE(u.name,'—') AS agent_name, COALESCE(o.name,'—') AS office_name,
+                    COUNT(*) AS parcel_count, COALESCE(SUM(p.cost),0) AS total_cost, COALESCE(SUM(p.amount_paid),0) AS total_paid
+                FROM parcels p
+                LEFT JOIN admin_users u ON u.id = p.recorded_by
+                LEFT JOIN offices o ON o.id = p.origin_office_id
+                WHERE " . implode(' AND ', $where) . "
+                GROUP BY u.id, o.id
+                ORDER BY office_name, agent_name";
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    // Every frontdesk account on file — feeds the "Select a user" dropdown
+    // on the frontdesk Parcel Agent Sales report, so any desk can switch to
+    // see another desk's totals, not just a list of whoever has already
+    // recorded a parcel. Scoped to one office (officeId > 0) so a desk can
+    // only switch between its own office's co-workers, never another
+    // office's — parcel sales must never mix across offices.
+    public static function frontdeskAgents(PDO $db, int $officeId = 0): array
+    {
+        $where = "account_type = 'frontdesk' AND status = 'active'" . ($officeId ? ' AND office_id = ?' : '');
+        $stmt = $db->prepare("SELECT id, name FROM admin_users WHERE $where ORDER BY name");
+        $stmt->execute($officeId ? [$officeId] : []);
+        return $stmt->fetchAll();
+    }
+
+    // Every agent who has ever recorded a parcel — feeds the "Select a
+    // user" dropdown on the Parcel Agent Sales report, scoped to one office
+    // for a non-superadmin so they only ever see their own office's agents.
+    public static function parcelAgents(PDO $db, int $officeId = 0): array
+    {
+        $where = $officeId ? 'WHERE p.origin_office_id = ?' : '';
+        $sql = "SELECT DISTINCT u.id, u.name FROM parcels p JOIN admin_users u ON u.id = p.recorded_by $where ORDER BY u.name";
+        $stmt = $db->prepare($sql);
+        $stmt->execute($officeId ? [$officeId] : []);
+        return $stmt->fetchAll();
+    }
+
+    // One row per parcel for a single agent — the detailed version of
+    // parcelAgentSales() above, which only gives per-agent totals.
+    public static function parcelAgentSalesDetail(PDO $db, string $from, string $to, int $staffId, int $officeId = 0): array
+    {
+        $where = ['DATE(p.created_at) BETWEEN ? AND ?', 'p.recorded_by = ?'];
+        $params = [$from, $to, $staffId];
+        if ($officeId) { $where[] = 'p.origin_office_id = ?'; $params[] = $officeId; }
+        $sql = "SELECT p.*, oo.name AS origin_office_name, do.name AS destination_office_name, u.name AS agent_name
+                FROM parcels p
+                LEFT JOIN offices oo ON oo.id = p.origin_office_id
+                LEFT JOIN offices do ON do.id = p.destination_office_id
+                LEFT JOIN admin_users u ON u.id = p.recorded_by
+                WHERE " . implode(' AND ', $where) . '
+                ORDER BY p.created_at DESC';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
     public static function parcelDisplayStatus(array $p): string
     {
         if ($p['status'] === 'picked_up') return 'Picked Up';
@@ -110,10 +183,12 @@ final class FrontdeskReport
     // "Dispatched" = parcels this office recorded (took in from a sender) on
     // the day — a parcel goes in_transit toward its destination the moment
     // it's booked, since there's no separate hold-then-dispatch step yet.
-    public static function parcelDispatched(PDO $db, int $seller, ?int $sendingOffice, ?int $receivingOffice, string $date): array
+    // $seller is unused now — this report is global (every agent's
+    // dispatches), not scoped to whoever happens to be viewing it.
+    public static function parcelDispatched(PDO $db, int $seller, ?int $sendingOffice, ?int $receivingOffice, string $from, string $to): array
     {
-        $where = ['p.recorded_by = ?', 'DATE(p.created_at) = ?'];
-        $params = [$seller, $date];
+        $where = ['DATE(p.created_at) BETWEEN ? AND ?'];
+        $params = [$from, $to];
         if ($sendingOffice) { $where[] = 'p.origin_office_id = ?'; $params[] = $sendingOffice; }
         if ($receivingOffice) { $where[] = 'p.destination_office_id = ?'; $params[] = $receivingOffice; }
         $stmt = $db->prepare("SELECT p.*, u.name agent_name FROM parcels p
@@ -125,10 +200,10 @@ final class FrontdeskReport
 
     // "Received" = parcels this office's staff received off an incoming bus
     // via the existing Receive Parcels action (status in_transit -> arrived).
-    public static function parcelReceived(PDO $db, int $seller, ?int $sendingOffice, ?int $receivingOffice, string $date): array
+    public static function parcelReceived(PDO $db, int $seller, ?int $sendingOffice, ?int $receivingOffice, string $from, string $to): array
     {
-        $where = ['p.received_by = ?', 'p.received_at IS NOT NULL', 'DATE(p.received_at) = ?'];
-        $params = [$seller, $date];
+        $where = ['p.received_at IS NOT NULL', 'DATE(p.received_at) BETWEEN ? AND ?'];
+        $params = [$from, $to];
         if ($sendingOffice) { $where[] = 'p.origin_office_id = ?'; $params[] = $sendingOffice; }
         if ($receivingOffice) { $where[] = 'p.destination_office_id = ?'; $params[] = $receivingOffice; }
         $stmt = $db->prepare("SELECT p.*, u.name agent_name FROM parcels p
@@ -138,10 +213,10 @@ final class FrontdeskReport
         return $stmt->fetchAll();
     }
 
-    public static function parcelCollection(PDO $db, int $seller, ?int $sendingOffice, ?int $receivingOffice, string $date): array
+    public static function parcelCollection(PDO $db, int $seller, ?int $sendingOffice, ?int $receivingOffice, string $from, string $to): array
     {
-        $where = ['p.picked_up_by = ?', "p.status = 'picked_up'", 'DATE(p.picked_up_at) = ?'];
-        $params = [$seller, $date];
+        $where = ["p.status = 'picked_up'", 'DATE(p.picked_up_at) BETWEEN ? AND ?'];
+        $params = [$from, $to];
         if ($sendingOffice) { $where[] = 'p.origin_office_id = ?'; $params[] = $sendingOffice; }
         if ($receivingOffice) { $where[] = 'p.destination_office_id = ?'; $params[] = $receivingOffice; }
         $stmt = $db->prepare("SELECT p.*, u.name agent_name FROM parcels p
@@ -151,18 +226,26 @@ final class FrontdeskReport
         return $stmt->fetchAll();
     }
 
-    public static function parcelCounterWise(PDO $db, int $officeId, string $from, string $to): array
+    // $method narrows the whole report to one payment method only (e.g. just
+    // cash, or just mpesa) — '' shows every method, broken out by column.
+    public static function parcelCounterWise(PDO $db, int $officeId, string $from, string $to, string $method = ''): array
     {
-        $stmt = $db->prepare("SELECT o.name counter,
+        $where = ['(? = 0 OR p.origin_office_id = ?)', 'DATE(p.created_at) BETWEEN ? AND ?',
+            "p.payment_status != 'failed'", "p.status != 'refunded'"];
+        $params = [$officeId, $officeId, $from, $to];
+        if (in_array($method, ['cash', 'mpesa'], true)) {
+            $where[] = 'p.payment_method = ?';
+            $params[] = $method;
+        }
+        $stmt = $db->prepare("SELECT o.name counter, COALESCE(NULLIF(o.main_location,''),o.name) branch,
                 COUNT(*) parcels,
                 SUM(IF(p.payment_method='cash',p.amount_paid,0)) cash,
                 SUM(IF(p.payment_method='mpesa',p.amount_paid,0)) mpesa,
                 SUM(p.amount_paid) total
             FROM parcels p JOIN offices o ON o.id = p.origin_office_id
-            WHERE (? = 0 OR p.origin_office_id = ?) AND DATE(p.created_at) BETWEEN ? AND ?
-              AND p.payment_status != 'failed' AND p.status != 'refunded'
-            GROUP BY o.id, o.name ORDER BY o.name");
-        $stmt->execute([$officeId, $officeId, $from, $to]);
+            WHERE " . implode(' AND ', $where) . "
+            GROUP BY o.id, o.name, branch ORDER BY branch, o.name");
+        $stmt->execute($params);
         return $stmt->fetchAll();
     }
 
@@ -181,6 +264,36 @@ final class FrontdeskReport
                 COALESCE((SELECT SUM(amount) FROM cash_forwards
                     WHERE from_user = ? AND forward_date = ?), 0) forwarded");
         $stmt->execute([$staff, $day, $staff, $day, $staff, $day, $staff, $day]);
+        $row = $stmt->fetch();
+        $ticketSwap = 0.0;
+        $totalNet = round((float) $row['parcel_sales'] + (float) $row['ticket_sales'] + $ticketSwap, 2);
+        $cashInHand = round($totalNet - (float) $row['total_expenses'] - (float) $row['forwarded'], 2);
+        return [
+            'parcel_sales' => (float) $row['parcel_sales'],
+            'ticket_sales' => (float) $row['ticket_sales'],
+            'ticket_swap_sales' => $ticketSwap,
+            'total_net' => $totalNet,
+            'total_expenses' => (float) $row['total_expenses'],
+            'forwarded' => (float) $row['forwarded'],
+            'cash_in_hand' => $cashInHand,
+        ];
+    }
+
+    public static function mySalesSummaryRange(PDO $db, int $staff, string $from, string $to): array
+    {
+        $tickets = \App\Services\RecordCleanup::TICKETS;
+        $stmt = $db->prepare("SELECT
+                COALESCE((SELECT SUM(amount_paid) FROM parcels
+                    WHERE recorded_by = ? AND payment_status != 'failed' AND status != 'refunded'
+                      AND DATE(created_at) BETWEEN ? AND ?), 0) parcel_sales,
+                COALESCE((SELECT SUM(amount_paid) FROM $tickets sales
+                    WHERE created_by = ? AND channel = 'office' AND payment_status != 'failed'
+                      AND DATE(created_at) BETWEEN ? AND ?), 0) ticket_sales,
+                COALESCE((SELECT SUM(amount) FROM expenses
+                    WHERE recorded_by = ? AND expense_date BETWEEN ? AND ?), 0) total_expenses,
+                COALESCE((SELECT SUM(amount) FROM cash_forwards
+                    WHERE from_user = ? AND forward_date BETWEEN ? AND ?), 0) forwarded");
+        $stmt->execute([$staff, $from, $to, $staff, $from, $to, $staff, $from, $to, $staff, $from, $to]);
         $row = $stmt->fetch();
         $ticketSwap = 0.0;
         $totalNet = round((float) $row['parcel_sales'] + (float) $row['ticket_sales'] + $ticketSwap, 2);
@@ -218,11 +331,12 @@ final class FrontdeskReport
         $stmt->execute([$from, $to, $day, $amount, $comment !== '' ? $comment : null]);
     }
 
+    // Every frontdesk account sees every report — this is staff at a real
+    // business, not individually rationed permissions; the per-slug
+    // allow-list this used to check is no longer enforced.
     public static function allowed(?string $raw, string $slug): bool
     {
-        $raw = trim((string) $raw);
-        if ($raw === '' || $raw === 'all') return true;
-        return in_array($slug, array_filter(explode(',', $raw)), true);
+        return true;
     }
 
     public const TABS = ['sales'=>'Overall sales', 'bookings'=>'Bookings', 'online'=>'Online Bookings Approved', 'parcels'=>'Parcels'];
@@ -240,7 +354,7 @@ final class FrontdeskReport
                 COALESCE(NULLIF(p.pickup_point,''),t.origin) AS Pickup,
                 COALESCE(NULLIF(p.dropoff_point,''),t.destination) AS Destination,
                 COALESCE(p.seat_label,p.seat_number) AS Seat, p.passenger_name AS Passenger, p.receipt_number AS Ticket
-                FROM trip_passengers p JOIN trips t ON t.id=p.trip_id JOIN buses b ON b.id=t.bus_id
+                FROM trip_passengers p JOIN trips t ON t.id=p.trip_id LEFT JOIN buses b ON b.id=t.bus_id
                 WHERE p.created_by=? AND p.channel='office' AND p.payment_status='paid'
                   AND t.travel_date BETWEEN ? AND ? ".($tripId ? 'AND t.id=?' : '')."
                   ORDER BY t.travel_date,t.departure_time,t.id,p.seat_number",
@@ -257,7 +371,7 @@ final class FrontdeskReport
             'loading','manifest'=>"SELECT t.travel_date AS Travel, t.departure_time AS Departure, b.name AS Bus,
                 p.parcel_code AS Code, p.origin AS Origin, p.destination AS Destination, p.item_name AS Item,
                 p.quantity AS Quantity, p.status AS Status
-                FROM parcels p JOIN trips t ON t.id=p.trip_id JOIN buses b ON b.id=t.bus_id
+                FROM parcels p JOIN trips t ON t.id=p.trip_id LEFT JOIN buses b ON b.id=t.bus_id
                 WHERE p.recorded_by=? AND t.travel_date BETWEEN ? AND ? AND p.payment_status!='failed'
                 AND p.status!='refunded' ".($tab==='loading' ? "AND p.status='in_transit'" : "")."
                 ORDER BY t.travel_date,t.departure_time,t.id,p.destination,p.id",

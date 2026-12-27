@@ -75,7 +75,7 @@ final class DashboardPreview
         return $path . ($filters ? '?'.http_build_query($filters) : '');
     }
 
-    public static function render(string $role, array $operators = []): string
+    public static function render(string $role, array $operators = [], ?\PDO $db = null): string
     {
         $data = [
             'previewRole'=>$role, 'activeNav'=>'dashboard', 'operators'=>$operators,
@@ -87,16 +87,27 @@ final class DashboardPreview
             ], 'frontdesk');
         }
         if ($role === 'conductor') {
+            // Real trips across every bus today, not fake sample rows — lets
+            // whoever is looking (superadmin exploring, or picking a trip to
+            // act on) see every route's real passengers and open any of
+            // their manifests straight from here.
+            $trips = [];
+            if ($db) {
+                $trips = $db->query(
+                    "SELECT trips.*, buses.name AS bus_name, buses.plate_number,
+                            (SELECT COUNT(*) FROM trip_passengers tp WHERE tp.trip_id = trips.id AND tp.payment_status != 'failed') AS passenger_count,
+                            (SELECT COUNT(*) FROM parcels p WHERE p.trip_id = trips.id) AS parcel_count
+                     FROM trips LEFT JOIN buses ON buses.id = trips.bus_id
+                     WHERE trips.travel_date = CURDATE()
+                     ORDER BY trips.departure_time ASC"
+                )->fetchAll();
+            }
             return View::render('admin/conductor-dashboard', $data + [
                 'pageTitle' => 'Conductor — Ambasa Liner',
                 'linked' => true,
-                'bus' => ['name' => 'Demo Coach (sample)', 'plate_number' => 'DEMO 000X'],
-                'trips' => [
-                    ['id' => 0, 'origin' => 'Demo Origin', 'destination' => 'Demo Destination',
-                        'departure_time' => '19:00:00', 'passenger_count' => 42, 'parcel_count' => 7],
-                    ['id' => 0, 'origin' => 'Demo Destination', 'destination' => 'Demo Origin',
-                        'departure_time' => '22:30:00', 'passenger_count' => 18, 'parcel_count' => 3],
-                ],
+                'allRoutes' => true,
+                'bus' => null,
+                'trips' => $trips,
             ], 'conductor');
         }
 

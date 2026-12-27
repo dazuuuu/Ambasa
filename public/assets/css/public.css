@@ -1087,3 +1087,27 @@ html { scroll-behavior: smooth; }
 .website-article img { width:100%; margin-top:28px; border-radius:18px; }
 .website-article p { margin-top:26px; font-size:1.1rem; line-height:1.85; }
 @media (min-width:901px) and (max-width:1100px) { .nav-links { gap:14px; } }
+
+/* GSAP progressively enhances the informational pages. The legacy route
+   reveals remain in the destination and booking experience. */
+.motion-page :is(.section-head, .feature-card, .team-card, .stats, .about-grid, .contact-grid, .cta-band).reveal {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+.motion-page :is(.hero-copy > *, .hero-page .container > *, .section-head > *, .feature-card, .team-card, .website-card, .about-copy > *, .contact-grid .form-card, .cta-band, .footer-grid > div):focus-within {
+  opacity: 1 !important;
+  transform: none !important;
+  clip-path: none !important;
+}
+.motion-page .contact-grid :is(input, textarea) {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.motion-page .contact-grid :is(input, textarea):focus-visible {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(22, 184, 135, 0.14);
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .motion-page .contact-grid :is(input, textarea) { transition: none; }
+}

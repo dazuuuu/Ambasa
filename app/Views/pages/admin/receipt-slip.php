@@ -12,7 +12,6 @@
  * @var string $servedAt
  * @var bool $reprinted
  * @var string|null $reprintedAt
- * @var string $qrUrl
  * @var string $logoPath
  * @var string $paperSize      'thermal80' | 'a4'
  */
@@ -26,19 +25,22 @@ $contactLines = setting('receipt_contact_lines', "+254721438454 - NAIROBI\n+2547
 <style>
   @page { size: <?= $paperSize === 'a4' ? 'A4' : '80mm auto' ?>; margin: <?= $paperSize === 'a4' ? '12mm' : '2mm' ?>; }
   * { box-sizing: border-box; }
-  body { font-family: 'Courier New', monospace; width: <?= $paperSize === 'a4' ? '320px' : '280px' ?>; margin: 10px auto; color: #000; }
+  body { font-family: 'Courier New', monospace; width: <?= $paperSize === 'a4' ? '420px' : '380px' ?>; margin: 10px auto; color: #000; font-weight: bold; }
   .center { text-align: center; }
-  .brand-name { font-size: 20px; font-weight: bold; letter-spacing: 1px; transform: skewY(-3deg); }
-  .brand-logo { max-width: 90px; max-height: 90px; margin: 4px auto; display: block; }
-  .tagline { font-size: 11px; font-style: italic; margin: 2px 0 6px; }
-  .contact { font-size: 11px; margin: 1px 0; white-space: pre-line; }
-  .reprint-tag { font-size: 11px; font-weight: bold; margin: 6px 0; }
-  .box { border: 1px dashed #000; border-left: none; border-right: none; padding: 6px 0; margin: 6px 0; }
-  .row { display: flex; justify-content: space-between; font-size: 12px; margin: 2px 0; }
-  .row b { font-weight: bold; }
-  .section-title { font-size: 12px; font-weight: bold; margin: 2px 0; }
-  .qr-wrap { text-align: center; margin: 10px 0; }
-  .footer-note { font-size: 10.5px; border-top: 1px dashed #000; padding-top: 4px; margin-top: 8px; }
+  .brand-name { font-size: 28px; font-weight: bold; letter-spacing: 1px; transform: skewY(-3deg); color: #000; }
+  .brand-logo { max-width: 260px; max-height: 260px; margin: 6px auto; display: block; }
+  .tagline { font-size: 14px; font-style: italic; margin: 4px 0 8px; font-weight: bold; }
+  .contact { font-size: 14px; margin: 2px 0; white-space: pre-line; font-weight: bold; }
+  .reprint-tag { font-size: 14px; font-weight: bold; margin: 8px 0; color: #000; }
+  .box { border: 1px dashed #000; border-left: none; border-right: none; padding: 10px 0; margin: 8px 0; }
+  .row { display: flex; justify-content: space-between; font-size: 16px; margin: 4px 0; font-weight: bold; color: #000; }
+  /* Every field on the slip prints bold and solid black now — a thermal
+     print of plain-weight text was coming out too faint to read. Sizes are
+     larger across the board too, and the slip itself runs longer/wider
+     rather than cramming everything into a tiny strip. */
+  .row b, .doc-id { font-weight: bold; color: #000; font-size: 17px; }
+  .section-title { font-size: 16px; font-weight: bold; margin: 4px 0; color: #000; }
+  .footer-note { font-size: 13px; border-top: 1px dashed #000; padding-top: 6px; margin-top: 10px; font-weight: bold; color: #000; }
   section + section { break-before: page; margin-top: 16px; }
   @media print { .no-print { display: none; } }
 </style>

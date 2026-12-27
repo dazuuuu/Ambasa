@@ -3,12 +3,14 @@
 $pageTitle = $pageTitle ?? 'Admin — Ambasa Liner';
 $activeNav = $activeNav ?? '';
 $adminName = $adminName ?? 'Admin';
-if (\App\Policies\Frontdesk::active()) {
+$demoPreviewRole = $previewRole ?? ($_SESSION['demo_preview_role'] ?? null);
+if (\App\Policies\Frontdesk::active() || in_array($demoPreviewRole, ['frontdesk', 'conductor'], true)) {
     if ($activeNav === 'parcels') $activeNav = 'send';
+    $previewRole = $previewRole ?? $demoPreviewRole;
     require __DIR__ . '/frontdesk.php';
     return;
 }
-if (!isset($previewRole) && ($_SESSION['admin_layout'] ?? 'modern') === 'classic') {
+if (!isset($previewRole) && ($_SESSION['admin_layout'] ?? 'classic') === 'classic') {
     require __DIR__ . '/admin-classic.php';
     return;
 }
@@ -84,6 +86,8 @@ if ('serviceWorker' in navigator) {
     <?php endif; ?>
   </div>
 </div>
+<script src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 <script src="/assets/js/admin/shell.js?v=<?= asset_version('js/admin/shell.js') ?>"></script>
+<?php if (!isset($previewRole)): ?><?= component('ai/assistant-widget') ?><?php endif; ?>
 </body>
 </html>

@@ -106,17 +106,63 @@ $router->post('/api/v1/conductor/login', function ($request) {
         api_json(['error' => 'Invalid username or password.'], 401);
     }
 
+    // A short-lived access token (24h) plus a long-lived refresh token (90
+    // days) — the app renews the access token via /refresh as it expires,
+    // instead of needing the conductor to type their password in again.
     $token = bin2hex(random_bytes(32));
-    $expiresAt = date('Y-m-d H:i:s', strtotime('+30 days'));
-    $pdo->prepare('INSERT INTO api_tokens (admin_user_id, token, expires_at) VALUES (:id, :token, :expires)')
-        ->execute(['id' => $conductor['id'], 'token' => $token, 'expires' => $expiresAt]);
+    $refreshToken = bin2hex(random_bytes(32));
+    $expiresAt = date('Y-m-d H:i:s', strtotime('+1 day'));
+    $refreshExpiresAt = date('Y-m-d H:i:s', strtotime('+90 days'));
+    $pdo->prepare(
+        'INSERT INTO api_tokens (admin_user_id, token, refresh_token, expires_at, refresh_expires_at)
+         VALUES (:id, :token, :refresh, :expires, :refresh_expires)'
+    )->execute(['id' => $conductor['id'], 'token' => $token, 'refresh' => $refreshToken, 'expires' => $expiresAt, 'refresh_expires' => $refreshExpiresAt]);
 
     $bus = api_conductor_bus($pdo, (int) $conductor['id']);
     api_json([
         'token' => $token,
         'expires_at' => $expiresAt,
+        'refresh_token' => $refreshToken,
+        'refresh_expires_at' => $refreshExpiresAt,
         'conductor' => ['id' => (int) $conductor['id'], 'name' => $conductor['name']],
         'bus' => $bus,
+    ]);
+});
+
+// Exchanges a still-valid refresh token for a brand new access token (and a
+// new refresh token — the old refresh token is consumed either way, so a
+// stolen-and-reused one is immediately noticed: both sides would then try to
+// use a dead refresh token and have to log in again). No password needed.
+$router->post('/api/v1/conductor/refresh', function ($request) {
+    $body = api_body();
+    $refreshToken = trim((string) ($body['refresh_token'] ?? ''));
+    if ($refreshToken === '') api_json(['error' => 'refresh_token is required.'], 422);
+
+    $pdo = Database::connection();
+    $stmt = $pdo->prepare(
+        "SELECT api_tokens.*, admin_users.name FROM api_tokens
+         JOIN admin_users ON admin_users.id = api_tokens.admin_user_id
+         WHERE api_tokens.refresh_token = :refresh AND api_tokens.refresh_expires_at > NOW()
+           AND admin_users.account_type = 'conductor' AND admin_users.status = 'active'"
+    );
+    $stmt->execute(['refresh' => $refreshToken]);
+    $row = $stmt->fetch();
+    if (!$row) api_json(['error' => 'Invalid or expired refresh token.'], 401);
+
+    $token = bin2hex(random_bytes(32));
+    $newRefreshToken = bin2hex(random_bytes(32));
+    $expiresAt = date('Y-m-d H:i:s', strtotime('+1 day'));
+    $refreshExpiresAt = date('Y-m-d H:i:s', strtotime('+90 days'));
+    $pdo->prepare(
+        'UPDATE api_tokens SET token = :token, refresh_token = :refresh, expires_at = :expires, refresh_expires_at = :refresh_expires
+         WHERE id = :id'
+    )->execute(['token' => $token, 'refresh' => $newRefreshToken, 'expires' => $expiresAt, 'refresh_expires' => $refreshExpiresAt, 'id' => $row['id']]);
+
+    api_json([
+        'token' => $token,
+        'expires_at' => $expiresAt,
+        'refresh_token' => $newRefreshToken,
+        'refresh_expires_at' => $refreshExpiresAt,
     ]);
 });
 
@@ -188,7 +234,7 @@ $router->get('/api/v1/conductor/trips/{id}/parcels', function ($request, $params
 
     $stmt = $pdo->prepare(
         "SELECT id, parcel_code, item_name, sender_name, sender_phone, recipient_name, recipient_phone,
-                destination_office_id, payment_status, conductor_loaded_at, conductor_arrived_at
+                destination_office_id, conductor_loaded_at, conductor_arrived_at
          FROM parcels WHERE trip_id = :id ORDER BY id"
     );
     $stmt->execute(['id' => $tripId]);

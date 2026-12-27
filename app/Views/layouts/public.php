@@ -6,6 +6,7 @@
  */
 $pageTitle = $pageTitle ?? 'Ambasa Liner';
 $activePage = $activePage ?? '';
+$motionPage = in_array($activePage, ['home', 'about', 'contact', 'pricing', 'services', 'blog'], true);
 $metaDescription = $metaDescription ?? 'Ambasa Liner runs daily long-distance coach services on the Nairobi–Isiolo–Marsabit–Moyale corridor. Book a seat online, send a parcel, or check routes and prices.';
 $canonicalPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $canonicalUrl = 'https://ambasaliners.com' . rtrim($canonicalPath, '/');
@@ -44,11 +45,17 @@ if ($canonicalUrl === 'https://ambasaliners.com') {
 <?php if ($activePage === 'home'): ?>
 <link rel="preload" href="<?= e($hero['image_path'] ?? \App\Services\Website::HERO) ?>" as="image" fetchpriority="high">
 <?php endif; ?>
+<script defer src="/assets/js/shared/form-loading.js?v=<?= asset_version('js/shared/form-loading.js') ?>"></script>
 <script defer src="/assets/js/app.js?v=<?= asset_version('js/app.js') ?>"></script>
 <script defer src="/assets/js/shared/nav.js?v=<?= asset_version('js/shared/nav.js') ?>"></script>
 <script defer src="/assets/js/shared/reveal.js?v=<?= asset_version('js/shared/reveal.js') ?>"></script>
+<?php if ($motionPage): ?>
+<script defer src="/assets/js/vendor/gsap/gsap.min.js?v=<?= asset_version('js/vendor/gsap/gsap.min.js') ?>"></script>
+<script defer src="/assets/js/vendor/gsap/ScrollTrigger.min.js?v=<?= asset_version('js/vendor/gsap/ScrollTrigger.min.js') ?>"></script>
+<script defer src="/assets/js/public/motion.js?v=<?= asset_version('js/public/motion.js') ?>"></script>
+<?php endif; ?>
 </head>
-<body>
+<body<?= $motionPage ? ' class="motion-page"' : '' ?>>
 
 <?= component('public/shared/nav', ['activePage' => $activePage]) ?>
 

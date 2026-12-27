@@ -70,7 +70,7 @@ $rowCount = (int) $layout['rows'];
                   class="seatbus-seat <?= $status ?> <?= $isVip ? 'seatbus-vip' : '' ?> <?= ($interactive && !$isStaff) ? 'js-seatbus-seat' : '' ?>"
                   style="grid-column:<?= $seat['col'] + 1 ?>; grid-row:<?= $seat['row'] + 1 ?>;"
                   aria-label="<?= e($seat['label'].' · '.ucfirst(substr($status, 8)).($title ? ' · '.$title : '')) ?>"
-                  <?php if ($title !== ''): ?>title="<?= e($title) ?>"<?php endif; ?>
+                  <?php if ($title !== ''): ?>data-tip="<?= e($title) ?>"<?php endif; ?>
                   <?php if (!$isStaff): ?>data-seat="<?= $num ?>"<?php endif; ?>
                   <?= ($isStaff || !$interactive || $isBooked || $isReserved || ($isLocked && !$lockToggle)) ? 'disabled' : '' ?>>
             <span class="seatbus-seat-label"><?= e($seat['label']) ?></span>

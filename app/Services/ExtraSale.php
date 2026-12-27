@@ -36,8 +36,8 @@ final class ExtraSale
         try {
             $ticket = null;
             if (in_array($type, ['upgrades','luggage'], true)) {
-                $lookup = $db->prepare("SELECT p.*, t.status, t.locked_seats, b.seat_layout, b.total_seats
-                    FROM trip_passengers p JOIN trips t ON t.id=p.trip_id JOIN buses b ON b.id=t.bus_id
+                $lookup = $db->prepare("SELECT p.*, t.status, t.locked_seats, b.seat_layout, COALESCE(b.total_seats,49) AS total_seats
+                    FROM trip_passengers p JOIN trips t ON t.id=p.trip_id LEFT JOIN buses b ON b.id=t.bus_id
                     WHERE p.receipt_number=? AND p.payment_status='paid' AND t.status='scheduled'
                     AND p.boarded=0 AND (?=0 OR (p.created_by=? AND p.channel='office')) FOR UPDATE");
                 $lookup->execute([trim((string) ($data['ticket'] ?? '')), (int) ($role==='frontdesk'), $seller]);

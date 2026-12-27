@@ -1,8 +1,8 @@
 <?php
 /**
  * @var string $tab, array $passengers, float $collected, float $collectedOnline, float $collectedOffice,
- * @var bool $canSeeRevenue, bool $canViewOfficeReports, array|null $revenue, array $customers, array $expenses, float $totalExpenses,
- * @var array $offices, array $officeList, array $staffReport, array $busReport, array $routeReport, array|null $selectedStaff, array $staffSales,
+ * @var bool $canSeeRevenue, bool $canViewOfficeReports, array|null $revenue, array $customers, array $customerBookings, array $expenses, float $totalExpenses,
+ * @var array $offices, array $officeList, array $staffReport, array $busReport, array $routeReport, array|null $selectedStaff, int $staffIdRequested, array $staffSales,
  * @var array $dailyStaffSales, array $parcelManifest, array $salesConfirmations, array $userSales, string $fromDate, string $toDate
  */
 $tabs = [
@@ -19,7 +19,36 @@ $tabs = [
     'sales_collection' => 'Sales Collection',
 ];
 ?>
-<div class="report-filter-card" style="display:flex; gap:6px; margin-bottom:16px; flex-wrap:wrap;">
+<style>
+.reports-page{background:#fff;color:#111;border-radius:10px;padding:28px 30px;border:1px solid var(--admin-border);font-variant-numeric:tabular-nums}
+.reports-page .rp-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:6px}
+.reports-page .rp-head h1{margin:0;font-size:1.5rem;letter-spacing:.02em;font-weight:800}
+.reports-page .rp-head .currency{font-size:.84rem;color:#444}
+.reports-page .rp-export{display:flex;gap:8px;margin:10px 0 18px;flex-wrap:wrap}
+.reports-page .rp-export button,.reports-page .rp-export a{border:1px solid #111;background:#111;color:#fff;border-radius:6px;padding:8px 16px;font:inherit;font-size:.82rem;font-weight:600;cursor:pointer;text-decoration:none}
+.reports-page .rp-export button.secondary,.reports-page .rp-export a.secondary{background:#fff;color:#111}
+.report-filter-card{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.reports-page .report-filter-card a.admin-btn,.reports-page .report-filter-card a.admin-logout{border-radius:6px;font-weight:600;font-size:.84rem}
+.reports-page .report-filter-card a.admin-btn{background:#111;border-color:#111}
+.reports-page .report-filter-card a.admin-logout{background:#fff;border:1px solid #ccc;color:#111}
+.reports-page table.admin-table,.reports-page table{border-collapse:collapse;width:100%;font-size:.8rem}
+.reports-page table.admin-table th,.reports-page table th{background:#eaeaea;color:#111;font-weight:700;text-align:left;padding:9px 10px;border:1px solid #ccc}
+.reports-page table.admin-table td,.reports-page table td{padding:8px 10px;border:1px solid #ddd}
+.reports-page table.admin-table tbody tr:nth-child(even),.reports-page table tbody tr:nth-child(even){background:#fafafa}
+.reports-page table tfoot th,.reports-page tr.rp-total td,.reports-page tr.rp-total th{background:#eee;font-weight:700}
+.reports-page .admin-card{background:#fff;border:1px solid #ccc;border-radius:8px}
+@media print{.reports-page .rp-export,.reports-page .report-filter-card,.reports-page form{display:none}}
+</style>
+<div class="reports-page">
+<div class="rp-head">
+  <div><h1>REPORTS</h1><p class="sub" style="margin:4px 0 0;font-size:.84rem;color:#666;"><?= e($tabs[$tab] ?? 'Reports') ?></p></div>
+  <div class="currency">Currency: KES</div>
+</div>
+<div class="rp-export">
+  <button type="button" class="secondary" onclick="window.print()">Print / Save as PDF</button>
+  <button type="button" onclick="rpExportExcel()">Download Excel</button>
+</div>
+<div class="report-filter-card">
   <?php foreach ($tabs as $key => $label): ?>
     <?php
       $officeTabs = ['expenses','offices','staff','buses','routes','daily','parcels_manifest'];
@@ -51,6 +80,8 @@ $tabs = [
     </div>
   </div>
 
+  <?= component('shared/destination-breakdown', ['breakdown' => $destinationBreakdown]) ?>
+
   <?php if (empty($passengers)): ?>
     <p style="color:var(--admin-text-soft); font-size:0.88rem;">No bookings yet.</p>
   <?php else: ?>
@@ -58,7 +89,7 @@ $tabs = [
     <table class="admin-table">
       <thead>
         <tr>
-          <th>Passenger</th><th>Route</th><th>Bus</th><th>Travel Date</th><th>Seat</th><th>Channel</th><th>Amount</th><th>Payment</th>
+          <th>Passenger</th><th>Route</th><th>Bus</th><th>Travel Date</th><th>Seat</th><th>Channel</th><th>Amount</th><th>Payment</th><th></th>
         </tr>
       </thead>
       <tbody>
@@ -72,8 +103,10 @@ $tabs = [
             <td style="text-transform:capitalize;"><?= e($p['channel']) ?></td>
             <td>KES <?= money($p['amount_paid']) ?></td>
             <td><?= $p['payment_status'] === 'paid' ? '<span style="color:var(--admin-green); font-weight:700;">Paid</span>' : '<span style="color:var(--admin-orange); font-weight:700;">Pending</span>' ?></td>
+            <td><a href="/admin/receipt/ticket/<?= (int) $p['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
           </tr>
         <?php endforeach; ?>
+        <tr class="rp-total"><td colspan="6">Total</td><td>KES <?= money(array_sum(array_column($passengers, 'amount_paid'))) ?></td><td colspan="2"></td></tr>
       </tbody>
     </table>
     </div>
@@ -124,23 +157,64 @@ $tabs = [
 
 <?php elseif ($tab === 'customers' && $canSeeRevenue): ?>
 
-  <table class="admin-table">
-    <thead><tr><th>Name</th><th>Phone</th><th>Trips</th><th>Total Spent</th><th>Last Trip</th></tr></thead>
-    <tbody>
-      <?php foreach ($customers as $c): ?>
-        <tr>
-          <td><?= e($c['passenger_name']) ?></td>
-          <td><?= e($c['phone'] ?: '—') ?></td>
-          <td><?= (int) $c['trips'] ?></td>
-          <td>KES <?= money($c['total_spent']) ?></td>
-          <td><?= e(date('d M Y', strtotime($c['last_trip']))) ?></td>
+  <?php if (empty($customers)): ?>
+    <p style="color:var(--admin-text-soft); font-size:0.88rem;">No customers yet.</p>
+  <?php else: ?>
+    <table class="admin-table" style="margin-bottom:18px;">
+      <thead><tr><th>Customers</th><th>Total trips</th><th>Total spent</th></tr></thead>
+      <tbody>
+        <tr class="rp-total">
+          <td><?= count($customers) ?></td>
+          <td><?= (int) array_sum(array_column($customers, 'trips')) ?></td>
+          <td>KES <?= money(array_sum(array_column($customers, 'total_spent'))) ?></td>
         </tr>
-      <?php endforeach; ?>
-      <?php if (empty($customers)): ?>
-        <tr><td colspan="5" style="color:var(--admin-text-soft);">No customers yet.</td></tr>
+      </tbody>
+    </table>
+  <?php endif; ?>
+  <?php foreach ($customers as $c): $bookings = $customerBookings[$c['passenger_name'].'|'.$c['phone']] ?? []; ?>
+    <div class="admin-card" style="margin-bottom:16px;">
+      <div class="admin-card-title" style="margin-bottom:2px;"><?= e($c['passenger_name']) ?></div>
+      <p style="color:var(--admin-text-soft); font-size:0.82rem; margin:0 0 10px;">
+        <?= e($c['phone'] ?: '—') ?> &middot; <?= (int) $c['trips'] ?> trip(s) &middot; Total KES <?= money($c['total_spent']) ?> &middot; Last trip <?= e(date('d M Y', strtotime($c['last_trip']))) ?>
+      </p>
+      <?php if (count($bookings) > 1): ?>
+        <div style="font-size:.78rem;font-weight:700;color:var(--admin-text-soft);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">Per-booking breakdown (<?= count($bookings) ?>)</div>
+        <div style="overflow-x:auto;">
+        <table class="admin-table" style="margin:0;">
+          <thead><tr><th>Travel Date</th><th>Route</th><th>Seat</th><th>Receipt</th><th>Amount Paid</th><th></th></tr></thead>
+          <tbody>
+            <?php foreach ($bookings as $b): ?>
+              <tr>
+                <td><?= e(date('d M Y', strtotime($b['travel_date']))) ?></td>
+                <td><?= e($b['origin']) ?> &rsaquo; <?= e($b['destination']) ?></td>
+                <td><?= e($b['seat_label'] ?: $b['seat_number']) ?></td>
+                <td><?= e($b['receipt_number'] ?: '—') ?></td>
+                <td>KES <?= money($b['amount_paid']) ?></td>
+                <td><a href="/admin/receipt/ticket/<?= (int) $b['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+        </div>
+      <?php elseif (count($bookings) === 1): $b = $bookings[0]; ?>
+        <div style="overflow-x:auto;">
+        <table class="admin-table" style="margin:0;">
+          <thead><tr><th>Travel Date</th><th>Route</th><th>Seat</th><th>Receipt</th><th>Amount Paid</th><th></th></tr></thead>
+          <tbody>
+            <tr>
+              <td><?= e(date('d M Y', strtotime($b['travel_date']))) ?></td>
+              <td><?= e($b['origin']) ?> &rsaquo; <?= e($b['destination']) ?></td>
+              <td><?= e($b['seat_label'] ?: $b['seat_number']) ?></td>
+              <td><?= e($b['receipt_number'] ?: '—') ?></td>
+              <td>KES <?= money($b['amount_paid']) ?></td>
+              <td><a href="/admin/receipt/ticket/<?= (int) $b['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
       <?php endif; ?>
-    </tbody>
-  </table>
+    </div>
+  <?php endforeach; ?>
 
 <?php elseif ($tab === 'expenses'): ?>
   <form class="admin-card report-filter-card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;flex:none" method="get" action="/admin/reports">
@@ -215,6 +289,15 @@ $tabs = [
       <?php endforeach; ?>
       <?php if (empty($offices)): ?>
         <tr><td colspan="6" style="color:var(--admin-text-soft);">No offices yet.</td></tr>
+      <?php else: ?>
+        <tr class="rp-total">
+          <td>Total</td>
+          <td><?= (int) array_sum(array_column($offices, 'passengers')) ?></td>
+          <td>KES <?= money(array_sum(array_column($offices, 'collected'))) ?></td>
+          <td>KES <?= money(array_sum(array_column($offices, 'expenses'))) ?></td>
+          <td>KES <?= money(array_sum(array_column($offices, 'collected')) - array_sum(array_column($offices, 'expenses'))) ?></td>
+          <td></td>
+        </tr>
       <?php endif; ?>
     </tbody>
   </table>
@@ -245,9 +328,15 @@ $tabs = [
                     <th scope="row"><?= e($staff['name']) ?></th>
                     <td><?= (int)$staff['bookings'] ?></td>
                     <td>KES <?= money($staff['collected']) ?></td>
-                    <td><a href="/admin/reports?tab=staff&amp;staff_id=<?= (int)$staff['id'] ?>">View sales</a></td>
+                    <td><a href="/admin/reports?tab=staff&amp;staff_id=<?= (int)$staff['id'] ?>" onclick="return loadStaffSales(<?= (int)$staff['id'] ?>, this.href)">View sales</a></td>
                   </tr>
                 <?php endforeach; ?>
+                <tr class="rp-total">
+                  <th scope="row">Total</th>
+                  <td><?= (int) array_sum(array_column($team, 'bookings')) ?></td>
+                  <td>KES <?= money(array_sum(array_column($team, 'collected'))) ?></td>
+                  <td></td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -257,6 +346,7 @@ $tabs = [
     <?php if (!$towns): ?><p class="sales-empty">No staff report data yet.</p><?php endif; ?>
   </div>
 
+  <div id="staffSalesDetail">
   <?php if (!empty($selectedStaff)): ?>
     <div class="admin-card" style="margin-top:16px;">
       <div class="admin-card-title" style="margin-bottom:12px;">
@@ -264,7 +354,7 @@ $tabs = [
         <span style="font-weight:400; color:var(--admin-text-soft);">(<?= e(($selectedStaff['main_location'] ?: 'Location not set').' · '.($selectedStaff['office_name'] ?: 'No office')) ?>)</span>
       </div>
       <table class="admin-table">
-        <thead><tr><th>Passenger</th><th>Route</th><th>Travel Date</th><th>Seat</th><th>Amount</th><th>Paid</th><th>Status</th></tr></thead>
+        <thead><tr><th>Passenger</th><th>Route</th><th>Travel Date</th><th>Seat</th><th>Amount</th><th>Paid</th><th>Status</th><th></th></tr></thead>
         <tbody>
           <?php foreach ($staffSales as $sale): ?>
             <tr>
@@ -275,15 +365,28 @@ $tabs = [
               <td>KES <?= money($sale['amount']) ?></td>
               <td>KES <?= money($sale['amount_paid']) ?></td>
               <td><?= e(ucwords($sale['payment_status'])) ?></td>
+              <td><a href="/admin/receipt/ticket/<?= (int) $sale['id'] ?>?preview=1" onclick="return openReceiptModal(this.href)" class="admin-btn" style="width:auto;padding:3px 10px;font-size:.72rem;text-decoration:none;">View receipt</a></td>
             </tr>
           <?php endforeach; ?>
           <?php if (empty($staffSales)): ?>
-            <tr><td colspan="7" style="color:var(--admin-text-soft);">No office bookings recorded for this frontdesk account.</td></tr>
+            <tr><td colspan="8" style="color:var(--admin-text-soft);">No office bookings recorded for this frontdesk account.</td></tr>
+          <?php else: ?>
+            <tr class="rp-total">
+              <td colspan="4">Total</td>
+              <td>KES <?= money(array_sum(array_column($staffSales, 'amount'))) ?></td>
+              <td>KES <?= money(array_sum(array_column($staffSales, 'amount_paid'))) ?></td>
+              <td colspan="2"></td>
+            </tr>
           <?php endif; ?>
         </tbody>
       </table>
     </div>
+  <?php elseif (!empty($staffIdRequested)): ?>
+    <div class="admin-card" style="margin-top:16px;">
+      <p style="color:var(--admin-text-soft); font-size:0.88rem; margin:0;">That staff account wasn't found, or isn't a frontdesk account you have access to.</p>
+    </div>
   <?php endif; ?>
+  </div>
 
 <?php elseif ($tab === 'buses' && ($canSeeRevenue || $canViewOfficeReports)): ?>
 
@@ -301,6 +404,13 @@ $tabs = [
       <?php endforeach; ?>
       <?php if (empty($busReport)): ?>
         <tr><td colspan="5" style="color:var(--admin-text-soft);">No bus report data yet.</td></tr>
+      <?php else: ?>
+        <tr class="rp-total">
+          <td colspan="2">Total</td>
+          <td><?= (int) array_sum(array_column($busReport, 'trips')) ?></td>
+          <td><?= (int) array_sum(array_column($busReport, 'passengers')) ?></td>
+          <td>KES <?= money(array_sum(array_column($busReport, 'collected'))) ?></td>
+        </tr>
       <?php endif; ?>
     </tbody>
   </table>
@@ -320,6 +430,13 @@ $tabs = [
       <?php endforeach; ?>
       <?php if (empty($routeReport)): ?>
         <tr><td colspan="4" style="color:var(--admin-text-soft);">No route report data yet.</td></tr>
+      <?php else: ?>
+        <tr class="rp-total">
+          <td>Total</td>
+          <td></td>
+          <td><?= (int) array_sum(array_column($routeReport, 'passengers')) ?></td>
+          <td>KES <?= money(array_sum(array_column($routeReport, 'collected'))) ?></td>
+        </tr>
       <?php endif; ?>
     </tbody>
   </table>
@@ -422,11 +539,12 @@ $tabs = [
             <?php endif;
             $previousTown = $town;
             $shown = true;
-            $gross = $closed ? $confirmation['grand_total'] : $sale['grand_total'];
-            $deduction = $closed ? $confirmation['approved_expenses'] : ($costs['approved'] ?? 0)/100;
-            $net = $closed ? ($confirmation['net_collected'] ?? $gross) : round($gross-$deduction,2);
-            $tickets = $closed ? $confirmation['ticket_sales'] : $sale['ticket_sales'];
-            $parcels = $closed ? $confirmation['parcel_sales'] : $sale['parcel_sales'];
+            $amounts = \App\Services\ExpenseLedger::collectionAmounts($sale,$confirmation,$costs);
+            $gross=$amounts['gross'];
+            $deduction=$amounts['deduction'];
+            $net=$amounts['net'];
+            $tickets=$amounts['tickets'];
+            $parcels=$amounts['parcels'];
         ?>
           <tr>
             <th scope="row"><?= e($sale['name']) ?></th><td><?= e($sale['office_name']) ?></td>
@@ -458,3 +576,61 @@ $tabs = [
     </div>
   </div>
 <?php endif; ?>
+</div>
+
+<div id="receiptModalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;" onclick="if(event.target===this)closeReceiptModal()">
+  <div style="background:#fff;max-width:95vw;width:480px;max-height:92vh;margin:3vh auto;border-radius:8px;overflow:hidden;position:relative;">
+    <button type="button" onclick="closeReceiptModal()" style="position:absolute;top:6px;right:8px;z-index:2;background:none;border:none;font-size:1.4rem;line-height:1;cursor:pointer;color:#333;">&times;</button>
+    <iframe id="receiptModalFrame" src="about:blank" style="width:100%;height:92vh;border:0;"></iframe>
+  </div>
+</div>
+<script>
+function openReceiptModal(url) {
+  document.getElementById('receiptModalFrame').src = url;
+  document.getElementById('receiptModalOverlay').style.display = 'block';
+  return false;
+}
+function closeReceiptModal() {
+  document.getElementById('receiptModalOverlay').style.display = 'none';
+  document.getElementById('receiptModalFrame').src = 'about:blank';
+}
+function loadStaffSales(staffId, url) {
+  var target = document.getElementById('staffSalesDetail');
+  if (!target) return true;
+  target.innerHTML = '<p style="color:var(--admin-text-soft);font-size:.85rem;">Loading…</p>';
+  fetch(url, { credentials: 'same-origin' })
+    .then(function (r) { return r.text(); })
+    .then(function (html) {
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var fresh = doc.getElementById('staffSalesDetail');
+      target.innerHTML = fresh ? fresh.innerHTML : '<p style="color:var(--admin-text-soft);font-size:.85rem;">Could not load sales for this account.</p>';
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', url);
+      }
+      target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    })
+    .catch(function () {
+      target.innerHTML = '<p style="color:var(--admin-text-soft);font-size:.85rem;">Could not load sales for this account.</p>';
+    });
+  return false;
+}
+function rpExportExcel() {
+  var container = document.querySelector('.reports-page');
+  if (!container) return;
+  var tables = container.querySelectorAll('table');
+  if (!tables.length) { alert('Nothing to export on this tab.'); return; }
+  var html = '<html><head><meta charset="UTF-8"></head><body>';
+  tables.forEach(function (t) { html += t.outerHTML + '<br>'; });
+  html += '</body></html>';
+  var blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  var tab = new URLSearchParams(window.location.search).get('tab') || 'report';
+  a.href = url;
+  a.download = 'ambasa-' + tab + '-' + new Date().toISOString().slice(0, 10) + '.xls';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>

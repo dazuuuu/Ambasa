@@ -36,4 +36,5 @@ $query = e(http_build_query(compact('from','to')));
   </div>
 </section>
 <?php endforeach; ?>
+<?= component('shared/destination-breakdown', ['breakdown' => $destinationBreakdown]) ?>
 <?php require __DIR__.'/confirmation.php'; ?>

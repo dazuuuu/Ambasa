@@ -106,7 +106,7 @@ final class RouteStops
         $routes = $db->query('SELECT r.* FROM routes r
             JOIN offices o ON o.id=r.office_id AND o.is_major=1
             JOIN offices d ON d.id=r.arrival_office_id AND d.is_major=1
-            JOIN buses b ON b.id=r.bus_id WHERE r.is_active=1 AND r.price>0 AND o.id<>d.id ORDER BY r.origin,r.destination,r.departure_time')->fetchAll();
+            WHERE r.is_active=1 AND r.price>0 AND o.id<>d.id ORDER BY r.origin,r.destination,r.departure_time')->fetchAll();
         foreach ($routes as &$route) {
             $route['stops'] = self::list($db,(int)$route['id']);
         }

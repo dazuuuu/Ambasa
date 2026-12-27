@@ -96,7 +96,7 @@ final class Website
     private static function removeImage(string $path): void
     {
         if (preg_match('~^/uploads/website/[a-f0-9]{32}\.(?:jpg|png)$~D', $path)) {
-            @unlink(BASE_PATH . '/public' . $path);
+            @unlink(PUBLIC_PATH . $path);
         }
     }
 
@@ -125,7 +125,7 @@ final class Website
         }
         imagecopyresampled($photo, $source, 0, 0, 0, 0, $w, $h, $info[0], $info[1]);
         $path = '/uploads/website/' . bin2hex(random_bytes(16)) . ($logo ? '.png' : '.jpg');
-        $dest = BASE_PATH . '/public' . $path;
+        $dest = PUBLIC_PATH . $path;
         $dir = dirname($dest);
         if ((!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) || !($logo ? @imagepng($photo,$dest) : @imagejpeg($photo, $dest, 85))) {
             @unlink($dest);
